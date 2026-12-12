@@ -37043,8 +37043,14 @@ return_1A7C4:
 Sonic_RollSpeed:
 	move.w	(Sonic_top_speed).w,d6
 	asl.w	#1,d6
-	move.w	(Sonic_acceleration).w,d5
-	asr.w	#1,d5	; natural roll deceleration = 1/2 normal acceleration
+
+	;Fix bugs relating to Super Sonic
+	;(Original guide by MoDule) additional fixes by Shadow05
+	;https://info.sonicretro.org/SCHG_How-to:Fix_bugs_relating_to_Super_Sonic
+	moveq	#6,d5	; natural roll deceleration = 1/2 normal acceleration
+	;fix to prevent super sonic from decelerating too quickly
+	;same change done to tails' roll
+
 	move.w	#$20,d4	; controlled roll deceleration... interestingly,
 			; this should be Sonic_deceleration/4 according to Tails_RollSpeed,
 			; which means Sonic is much better than Tails at slowing down his rolling when he's underwater
@@ -40200,8 +40206,7 @@ return_1C3A8:
 Tails_RollSpeed:
 	move.w	(Tails_top_speed).w,d6
 	asl.w	#1,d6
-	move.w	(Tails_acceleration).w,d5
-	asr.w	#1,d5	; natural roll deceleration = 1/2 normal acceleration
+	moveq	#6,d5	; natural roll deceleration = 1/2 normal acceleration
     if fixBugs
 	; Matches 'Sonic_RollSpeed'.
 	move.w	#$20,d4
