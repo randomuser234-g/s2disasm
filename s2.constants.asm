@@ -1037,32 +1037,34 @@ AniIDSupSonAni_Transform	= id(SupSonAni_Transform_ptr)	; 31 ; $1F ; Exclusive to
 AniIDSonAni_Lying		= id(SonAni_Lying_ptr)		; 32 ; $20 ; Exclusive to Sonic
 AniIDSonAni_LieDown		= id(SonAni_LieDown_ptr)	; 33 ; $21 ; Exclusive to Sonic
 AniIDSonAni_InstaShield		= id(SonAni_InstaShield_ptr)	; 34 ; $22 ; Exclusive to Sonic
+AniIDSonAni_HangFromTails	= id(SonAni_HangFromTails_ptr)	; 51 ; $32 ; Tails doesn't have one
+;note these pointers are out of order
 
 
 offset :=	TailsAniData
 ptrsize :=	2
 idstart :=	0
 
-AniIDTailsAni_HaulAss		= id(TailsAni_HaulAss_ptr)	; 35 ; $1F
-AniIDTailsAni_Fly		= id(TailsAni_Fly_ptr)		; 36 ; $20
-AniIDTailsAni_Carry		= id(TailsAni_Carry_ptr)	; 38 ; $21
-AniIDTailsAni_CarryUp		= id(TailsAni_CarryUp_ptr)	; 39 ; $22
-AniIDTailsAni_Tired		= id(TailsAni_Tired_ptr)	; 40 ; $23
-AniIDTailsAni_CarryTired	= id(TailsAni_CarryTired_ptr)	; 41 ; $24
-AniIDTailsAni_Swim		= id(TailsAni_Swim_ptr)		; 42 ; $25
-AniIDTailsAni_SwimUp		= id(TailsAni_SwimUp_ptr)	; 43 ; $26
-AniIDTailsAni_SwimCarry		= id(TailsAni_SwimCarry_ptr)	; 44 ; $27
-AniIDTailsAni_SwimTired		= id(TailsAni_SwimTired_ptr)	; 45 ; $28
+AniIDTailsAni_HaulAss		= id(TailsAni_HaulAss_ptr)	; 35 ; $23
+AniIDTailsAni_Fly		= id(TailsAni_Fly_ptr)		; 36 ; $24
+AniIDTailsAni_Carry		= id(TailsAni_Carry_ptr)	; 38 ; $25
+AniIDTailsAni_CarryUp		= id(TailsAni_CarryUp_ptr)	; 39 ; $26
+AniIDTailsAni_Tired		= id(TailsAni_Tired_ptr)	; 40 ; $27
+AniIDTailsAni_CarryTired	= id(TailsAni_CarryTired_ptr)	; 41 ; $28
+AniIDTailsAni_Swim		= id(TailsAni_Swim_ptr)		; 42 ; $29
+AniIDTailsAni_SwimUp		= id(TailsAni_SwimUp_ptr)	; 43 ; $2A
+AniIDTailsAni_SwimCarry		= id(TailsAni_SwimCarry_ptr)	; 44 ; $2B
+AniIDTailsAni_SwimTired		= id(TailsAni_SwimTired_ptr)	; 45 ; $2C
 
 offset :=	KnucklesAniData
 ptrsize :=	2
 idstart :=	0
 
-AniIDKnuxAni_Glide		= id(KnuxAni_Glide_ptr)			; 32 ; $20
-AniIDKnuxAni_FallAfterGlide	= id(KnuxAni_FallAfterGlide_ptr)	; 33 ; $21
-AniIDKnuxAni_ClimbLedge		= id(KnuxAni_ClimbLedge_ptr)		; 34 ; $22
-AniIDKnuxAni_LandAfterGlide	= id(KnuxAni_LandAfterGlide_ptr)	; 35 ; $23
-AniIDKnuxAni_ShadowBox		= id(KnuxAni_ShadowBox_ptr)		; 36 ; $24
+AniIDKnuxAni_Glide		= id(KnuxAni_Glide_ptr)			; 46 ; $2D
+AniIDKnuxAni_FallAfterGlide	= id(KnuxAni_FallAfterGlide_ptr)	; 47 ; $2E
+AniIDKnuxAni_ClimbLedge		= id(KnuxAni_ClimbLedge_ptr)		; 48 ; $2F
+AniIDKnuxAni_LandAfterGlide	= id(KnuxAni_LandAfterGlide_ptr)	; 49 ; $30
+AniIDKnuxAni_ShadowBox		= id(KnuxAni_ShadowBox_ptr)		; 50 ; $31
 
 
 ; Other sizes

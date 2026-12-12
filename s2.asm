@@ -38741,10 +38741,12 @@ SonAni_Swim_ptr:		offsetTableEntry.w SonAni_Swim		; 41 ; $29	;Swim
 SonAni_SwimUp_ptr:		offsetTableEntry.w SonAni_SwimUp	; 42 ; $2A	;SwimUp
 SonAni_SwimCarry_ptr:		offsetTableEntry.w SonAni_SwimCarry	; 43 ; $2B	;SwimCarry
 SonAni_SwimTired_ptr:		offsetTableEntry.w SonAni_SwimTired	; 44 ; $2C	;SwimTired
-				offsetTableEntry.w SonAni_Blank		; 28 ; $2D	;jnux
-				offsetTableEntry.w SonAni_Blank		; 28 ; $2E	;knux
-				offsetTableEntry.w SonAni_Blank		; 28 ; $2F	;knux
-				offsetTableEntry.w SonAni_Blank		; 28 ; $30	;knux
+				offsetTableEntry.w SonAni_Blank		; 45 ; $2D	;Glide
+				offsetTableEntry.w SonAni_Blank		; 46 ; $2E	;FallAfterGlide
+				offsetTableEntry.w SonAni_Blank		; 47 ; $2F	;ClimbLedge
+				offsetTableEntry.w SonAni_Blank		; 48 ; $30	;LandAfterGlide
+				offsetTableEntry.w SonAni_Blank		; 49 ; $30	;ShadowBox
+SonAni_HangFromTails_ptr:	offsetTableEntry.w SonAni_HangFromTails	; 50 ; $31		
 
 SonAni_Walk:	dc.b $FF, $F,$10,$11,$12,$13,$14, $D, $E,$FF
 	rev02even
@@ -38846,6 +38848,9 @@ SonAni_SwimCarry:	dc.b	7, $97, $98,$99, $9A, $9B, $9A, $FF
 	rev02even
 SonAni_SwimTired:	dc.b	$B, $99, $9A, $9B, $9A,$99, $9A, $9B, $9A, $FF
 	even
+SonAni_HangFromTails:	dc.b    $0B, $DA, $DB, $DC, $DD, $DE, $DD, $DC
+			dc.b    $DB, $FF
+	even
 ; ---------------------------------------------------------------------------
 ; Animation script - Super Sonic
 ; (many of these point to the data above this)
@@ -38896,10 +38901,12 @@ SuperSonicAniData: offsetTable
 	offsetTableEntry.w SonAni_SwimUp	; 42 ; $2A
 	offsetTableEntry.w SonAni_SwimCarry	; 43 ; $2B
 	offsetTableEntry.w SonAni_SwimTired	; 44 ; $2C
-	offsetTableEntry.w SonAni_Blank		; 45 ; $2D	;jnux
-	offsetTableEntry.w SonAni_Blank		; 46 ; $2E	;knux
-	offsetTableEntry.w SonAni_Blank		; 47 ; $2F	;knux
-	offsetTableEntry.w SonAni_Blank		; 48 ; $30	;knux
+	offsetTableEntry.w SonAni_Blank		; 45 ; $2D	;Glide
+	offsetTableEntry.w SonAni_Blank		; 46 ; $2D	;FallAfterGlide
+	offsetTableEntry.w SonAni_Blank		; 47 ; $2E	;ClimbLedge
+	offsetTableEntry.w SonAni_Blank		; 48 ; $2F	;LandAfterGlide
+	offsetTableEntry.w SonAni_Blank		; 49 ; $30	;ShadowBox
+	offsetTableEntry.w SonAni_HangFromTails	; 50 ; $31	
 
 SupSonAni_Walk:		dc.b $FF,$77,$78,$79,$7A,$7B,$7C,$75,$76,$FF
 	rev02even
@@ -39775,11 +39782,20 @@ Obj02_MdAir:
                 bsr     Tails_LevelBound                  ; Offset_0x00E17C
                 jsr     (ObjectMove)                           ; Offset_0x01111E
                 bsr     Tails_JumpAngle                        ; Offset_0x00E590
-                movem.l A4-A6, -(A7)
+
+		;note this back up data code, was probably used when Sonic was frozen in air
+		;and needed Tails to collide for him, but this is not the case due to change of flying code
+		;Sonic is not frozen here, so his collision checks still apply
+
+                	;movem.l A4-A6, -(A7)	;back up data
                 bsr     Tails_DoLevelCollision                           ; Offset_0x00E5F0
-                movem.l (A7)+, A4-A6
+                	;movem.l (A7)+, A4-A6	;restore data
+
                 cmpi.w  #$0002, (Player_mode).w             ; tails alone game?
                 beq.s   .dontflysonic				;if yes, branch
+		tst.w	(Two_player_mode).w			;is two player mode?
+		bne.s	.dontflysonic				;if yes, don't fly sonic
+		;carry sonic sprite not compatible with 2p
 		lea	(MainCharacter).w,a1 ; a1=character
 		move.w	(Ctrl_1).w,d0
 		jsr	Tails_CarrySonic
@@ -39788,7 +39804,7 @@ Obj02_MdAir:
 	.end:
 		rts
 .dontflysonic:
-	btst	#button_down,(Ctrl_2_Held_Logical).w	; is left being pressed?
+	btst	#button_down,(Ctrl_2_Press_Logical).w	; is down being pressed?
 	beq.s	.end			; if not, branch
 	move.b	#AniIDSonAni_Roll,anim(a0)
 		rts
@@ -41706,12 +41722,12 @@ TailsAniData:		offsetTable
 			offsetTableEntry.w TailsAni_Hurt2	; 26 ; $1A
 			offsetTableEntry.w TailsAni_Slide	; 27 ; $1B
 			offsetTableEntry.w TailsAni_Blank	; 28 ; $1C
-			offsetTableEntry.w TailsAni_Balance3	; 33 ; $1D	dummy3
-			offsetTableEntry.w TailsAni_Balance4	; 34 ; $1E	dummy4
-			offsetTableEntry.w TailsAni_Transform	; 29 ; $1F	unused+
-			offsetTableEntry.w TailsAni_Lying	; 30 ; $20	unused+
-			offsetTableEntry.w TailsAni_LieDown	; 31 ; $21	unused+
-			offsetTableEntry.w TailsAni_InstaShield	; 32 ; $22	unused++
+			offsetTableEntry.w TailsAni_Balance3	; 29 ; $1D	dummy3
+			offsetTableEntry.w TailsAni_Balance4	; 30 ; $1E	dummy4
+			offsetTableEntry.w TailsAni_Transform	; 31 ; $1F	unused+
+			offsetTableEntry.w TailsAni_Lying	; 32 ; $20	unused+
+			offsetTableEntry.w TailsAni_LieDown	; 33 ; $21	unused+
+			offsetTableEntry.w TailsAni_InstaShield	; 34 ; $22	unused++
 TailsAni_HaulAss_ptr:	offsetTableEntry.w TailsAni_HaulAss	; 35 ; $23
 TailsAni_Fly_ptr:	offsetTableEntry.w TailsAni_Fly		; 36 ; $24
 TailsAni_Carry_ptr:	offsetTableEntry.w TailsAni_Carry	; 37 ; $25	;added
@@ -41722,10 +41738,12 @@ TailsAni_Swim_ptr:	offsetTableEntry.w TailsAni_Swim	; 41 ; $29	;added
 TailsAni_SwimUp_ptr:	offsetTableEntry.w TailsAni_SwimUp	; 42 ; $2A	;added
 TailsAni_SwimCarry_ptr:	offsetTableEntry.w TailsAni_SwimCarry	; 43 ; $2B	;added
 TailsAni_SwimTired_ptr:	offsetTableEntry.w TailsAni_SwimTired	; 44 ; $2C	;added
-			offsetTableEntry.w TailsAni_Blank	; 28 ; $2D	;knux gliding anims
-			offsetTableEntry.w TailsAni_Blank	; 28 ; $2E	;knux
-			offsetTableEntry.w TailsAni_Blank	; 28 ; $2F	;knux
-			offsetTableEntry.w TailsAni_Blank	; 28 ; $30	;knux gliding anims
+			offsetTableEntry.w TailsAni_Blank	; 45 ; $2D	;Glide
+			offsetTableEntry.w TailsAni_Blank	; 46 ; $2E	;FallAfterGlide
+			offsetTableEntry.w TailsAni_Blank	; 47 ; $2F	;ClimbLedge
+			offsetTableEntry.w TailsAni_Blank	; 48 ; $30	;LandAfterGlide
+			offsetTableEntry.w TailsAni_Blank	; 49 ; $31	;ShadowBox
+			offsetTableEntry.w TailsAni_Hang2	; 50 ; $32	;HangFromTails	;unused
 
 
 TailsAni_Walk:	dc.b $FF,$10,$11,$12,$13,$14,$15, $E, $F,$FF
@@ -42004,6 +42022,12 @@ Obj05AniSelection:
 	dc.b	0	; TailsAni_SwimUp	-> blank
 	dc.b	0	; TailsAni_SwimCarry	-> blank
 	dc.b	0	; TailsAni_SwimTired	-> blank
+	dc.b	$B	; TailsAni_Blank	-> Glide
+	dc.b	0	; TailsAni_Blank	-> fallafterglide
+	dc.b	0	; TailsAni_Blank	-> climbledge
+	dc.b	0	; TailsAni_Blank	-> landafterglide
+	dc.b	0	; TailsAni_Blank	-> ;shadowbox
+	dc.b	$A	; TailsAni_Hang2	-> HangFromTails
 	even
 
 ; ---------------------------------------------------------------------------
@@ -42976,10 +43000,12 @@ BranchTo16_DeleteObject ; BranchTo
 ; loc_1DE4A:
 Obj08_CheckSkid:
 	movea.w	parent(a0),a2 ; a2=character
+	moveq	#$10,d1			;added			
 	cmpi.b	#AniIDSonAni_Stop,anim(a2)	; SonAni_Stop
-	beq.s	Obj08_SkidDust
+	beq.s	Obj08_SkidDust			;if sonic is stopping, display dust
 	cmpi.b	#ObjID_Knuckles,id(a2)	;is knuckles?
 	bne.s	.skipdust		;if yes, branch
+	moveq	#6,d1		; <--- +++	;knuckles slide dust
 	cmpi.b	#3,double_jump_flag(a2)		;sliding?
 	beq.s	Obj08_SkidDust			;if yes, dust
 .skipdust:
@@ -42997,7 +43023,8 @@ Obj08_SkidDust:
 	_move.b	id(a0),id(a1) ; load obj08
 	move.w	x_pos(a2),x_pos(a1)
 	move.w	y_pos(a2),y_pos(a1)
-	addi.w	#$10,y_pos(a1)
+	;addi.w	#$10,y_pos(a1)		;original
+	addi.w	d1,y_pos(a1)	
 	tst.b	obj08_belongs_to_tails(a0)
 	beq.s	+
 	subi_.w	#4,y_pos(a1)	; Tails is shorter than Sonic
@@ -79136,6 +79163,8 @@ ObjB2_Main_WFZ_End:
 	bsr.w	ObjB2_Animate_Pilot
 	tst.b	(Update_HUD_timer).w	; has Sonic/Tails reached the end of the act?
 	bne.s	.skipdeathcheck		; if no, continue with cutscene
+	clr.b	(MainCharacter+double_jump_flag).w	;remove double jump for P1
+	clr.b	(Sidekick+double_jump_flag).w		;remove double jump for P2
 	cmpi.w	#$7EF,(MainCharacter+y_pos).w	;did Sonic fall critically low?
 	blo.s	.skipdeathcheck	; if yes, start Death Egg Zone anyway
 	bra.w	ObjB2_Start_DEZ
@@ -79254,7 +79283,7 @@ ObjB2_Jump_to_plane:
 	addq.w	#1,objoff_2A(a0)
 	subq.w	#1,objoff_2E(a0)
 	bmi.s	+
-	move.w	#((button_right_mask|button_A_mask)<<8)|button_right_mask|button_A_mask,(Ctrl_1_Logical).w
+	move.w	#((button_right_mask|button_A_mask)<<8),(Ctrl_1_Logical).w	;patch a button
 + ; loc_3AABC:
 	bsr.w	ObjB2_Align_plane
 	btst	#p1_standing_bit,status(a0)
@@ -79307,12 +79336,13 @@ ObjB2_Approaching_ship:
 	cmpi.w	#$437,objoff_2A(a0)
 	blo.s	loc_3AB8A
 	addq.b	#2,routine_secondary(a0)
+	move.w	#button_A_mask,(Ctrl_1_Logical).w	; PRESS jump button
+	rts
 ; loc_3AB7C:
 ObjB2_Jump_to_ship:
 	cmpi.w	#$447,objoff_2A(a0)
 	bhs.s	loc_3AB8A
-	move.w	#(button_A_mask<<8)|button_A_mask,(Ctrl_1_Logical).w
-
+	move.w	#button_A_mask<<8,(Ctrl_1_Logical).w	;patch a button
 loc_3AB8A:
 	cmpi.w	#$460,objoff_2A(a0)
 	blo.s	ObjB2_Dock_on_DEZ
@@ -92291,10 +92321,11 @@ CloneSafeInteractObj:
 Tails_Flight:
 	tst.w	(Demo_mode_flag).w	; is demo mode on?
 	bne.w	rts_TailsFlight		; if yes, no move
-	tst.w	(Two_player_mode).w
-	bne.s	.skiptimercheck
-	tst.b	(Update_HUD_timer).w	; has Tails reached the end of the act?
-	beq.s	rts_TailsFlight		; if yes, don't fly
+	;unused timer check, was used at one point	
+	;tst.w	(Two_player_mode).w
+	;bne.s	.skiptimercheck
+	;tst.b	(Update_HUD_timer).w	; has Tails reached the end of the act?
+	;beq.s	rts_TailsFlight		; if yes, don't fly
 .skiptimercheck:
 		btst	#2,status(a0)		; tails is rolling?
 		beq.w	rts_TailsFlight		;if not, don't fly
@@ -92335,10 +92366,16 @@ rts_TailsFlight:
 ; End of function Tails_Flight
 ;---------------------------------------------------------------------------------------------------------
 Tails_StartFlying:
-	tst.w	(Two_player_mode).w	;2 player mode?
-	bne.s	.skiptimercheck		;if yes, don't use the timer to stop use of ability
-	tst.b	(Update_HUD_timer).w	; has Tails reached the end of the act?
-	beq.s	.noflying		; if yes, don't fly
+	;note this was used as reference to make animations work and WFZ fix and etc
+	;Add Tails' flying and swimming to Sonic 2
+	;(Original guide by Painto)
+	;https://info.sonicretro.org/SCHG_How-to:Add_Tails%27_flying_and_swimming_to_Sonic_2
+
+	;unused timer check, was used at one point for WFZ fix	
+	;tst.w	(Two_player_mode).w	;2 player mode?
+	;bne.s	.skiptimercheck		;if yes, don't use the timer to stop use of ability
+	;tst.b	(Update_HUD_timer).w	; has Tails reached the end of the act?
+	;beq.s	.noflying		; if yes, don't fly
 .skiptimercheck:
 		cmpi.b	#AniIDTailsAni_Fly,anim(a0)	;is tails in flying animation?
 		beq.s	.flying		;if yes, fly		;otherwise don't fly
@@ -92527,10 +92564,16 @@ Tails_FlyAnimNoTimer:
 Sonic_InstaShield:
 	tst.w	(Demo_mode_flag).w	; is demo mode on?
 	bne.w	rts_SonicInstaShield	; if yes, no move
-	tst.w	(Two_player_mode).w	;2 player mode?
-	bne.s	.skiptimercheck		;if yes, don't use the timer to stop use of ability
-	tst.b	(Update_HUD_timer).w	; has Sonic reached the end of the act?
-	beq.w	rts_SonicInstaShield		; if yes, don't use move
+	cmpi.b	#ObjID_Tails,(Sidekick+id).w ; does Tails exist
+	bne.s	.skipupchk			;if not, don't care about up
+	btst	#button_up,(Ctrl_1_Held_Logical).w	; is up being pressed?
+	bne.w	rts_SonicInstaShield			; if yes, don't perform move, air assist tails
+.skipupchk:
+	;unused timer check, was used at one point
+	;tst.w	(Two_player_mode).w	;2 player mode?
+	;bne.s	.skiptimercheck		;if yes, don't use the timer to stop use of ability
+	;tst.b	(Update_HUD_timer).w	; has Sonic reached the end of the act?
+	;beq.w	rts_SonicInstaShield		; if yes, don't use move
 .skiptimercheck:
 		cmpi.b	#1,(Tails_carrying_Sonic).w		;carrying sonic?
 		beq.s	rts_SonicInstaShield				;if yes, don't perform instashield/super
@@ -92565,11 +92608,11 @@ rts_SonicInstaShield:
 		rts
 
 Tails_CarrySonic:	;code copied from obj7F, one of vines in mystic cave zone
-	tst.b	spindash_flag(a1)	;already started peelout?
-	bne.w	.stopcarryingsonic	;if yes, don't carry sonic
+	cmpi.b	#4,routine(a1)	;is sonic alive?
+	bhs.w	.stopcarryingsonic		;if not, stop carrying sonic
 
-	;tst.b	double_jump_flag(a0)	;already started mid air ability?
-	;bne.w	.stopcarryingsonic	;if yes, don't carry sonic
+	tst.w	(Debug_placement_mode).w		;debug used?
+	bne.w	.stopcarryingsonic		;if yes, stop carrying sonic
 
 	tst.b	(WindTunnel_flag).w	;wind tunnel active?
 	bne.w	.stopcarryingsonic		;if yes, stop carrying sonic
@@ -92577,11 +92620,12 @@ Tails_CarrySonic:	;code copied from obj7F, one of vines in mystic cave zone
 	tst.b	obj_control(a1)	;controlled by objects?
 	bmi.w	.stopcarryingsonic		;if yes, stop carrying sonic
 
-	cmpi.b	#4,routine(a1)	;is sonic alive?
-	bhs.w	.stopcarryingsonic		;if not, stop carrying sonic
+	tst.b	double_jump_flag(a1)	;already started mid air ability?
+	bne.w	.stopcarryingsonic	;if yes, don't carry sonic
 
-	tst.w	(Debug_placement_mode).w		;debug used?
-	bne.w	.stopcarryingsonic		;if yes, stop carrying sonic
+	tst.b	spindash_flag(a1)	;already started spindash?
+	bne.w	.stopcarryingsonic	;if yes, don't carry sonic
+
 
 	tst.b	(Tails_carrying_Sonic).w	;carrying sonic?
 	bne.s	.chkdistance		;if yes, check distance between the two with old parameters
@@ -92642,10 +92686,10 @@ Tails_CarrySonic:	;code copied from obj7F, one of vines in mystic cave zone
 	move.w	x_vel(a0),x_vel(a1)	;velocity
 	move.w	y_vel(a0),y_vel(a1)
 	addi.w	#$1D,y_pos(a1)	;30		; the 3 numbers edited here may be where on y axis tails should hold sonic
-	move.b	#AniIDSonAni_Hang2,anim(a1)
+	move.b	#AniIDSonAni_HangFromTails,anim(a1)
 	move.b	#1,(Tails_carrying_Sonic).w
 	move.b	#0,(Tails_CPU_jumping).w
-	btst	#button_down,(Ctrl_1_Held_Logical).w	; is down being pressed?
+	btst	#button_down,(Ctrl_1_Press_Logical).w	; is down being pressed?
 	beq.s	.end			; if not, branch
 	move.b	#AniIDSonAni_Roll,anim(a1)
 	move.b	#AniIDSonAni_Roll,anim(a0)
@@ -92691,23 +92735,25 @@ KnucklesAniData:		offsetTable
 				offsetTableEntry.w KnucklesAni_Unused_1		; 29 ; $1D
 				offsetTableEntry.w KnucklesAni_Unused_2		; 30 ; $1E
 				offsetTableEntry.w KnucklesAni_Transform	; 31 ; $1F
-				offsetTableEntry.w KnucklesAni_Lying		; 29 ; $20
-				offsetTableEntry.w KnucklesAni_LieDown		; 30 ; $21
-				offsetTableEntry.w KnucklesAni_Spindash		; 29 ; $22	;sonic and tails anims
-				offsetTableEntry.w KnucklesAni_Blank		; 30 ; $23
-				offsetTableEntry.w KnucklesAni_Blank		; 32 ; $24	unused++
-				offsetTableEntry.w KnucklesAni_Blank		; 35 ; $25
-				offsetTableEntry.w KnucklesAni_Blank		; 36 ; $26
-				offsetTableEntry.w KnucklesAni_Blank		; 37 ; $27	;added
-				offsetTableEntry.w KnucklesAni_Blank		; 38 ; $28	;added
-				offsetTableEntry.w KnucklesAni_Blank		; 39 ; $29	;added
-				offsetTableEntry.w KnucklesAni_Blank		; 40 ; $2A	;added
-				offsetTableEntry.w KnucklesAni_Blank		; 41 ; $2B	;added
-KnuxAni_Glide_ptr:		offsetTableEntry.w KnucklesAni_Gliding		; 32 ; $2C
-KnuxAni_FallAfterGlide_ptr:	offsetTableEntry.w KnucklesAni_FallFromGlide	; 33 ; $2D
-KnuxAni_ClimbLedge_ptr:		offsetTableEntry.w KnucklesAni_GetUp		; 34 ; $2E
-KnuxAni_LandAfterGlide_ptr:	offsetTableEntry.w KnucklesAni_HardFall		; 35 ; $2F
-KnuxAni_ShadowBox_ptr:		offsetTableEntry.w KnucklesAni_Badass		; 36 ; $30
+				offsetTableEntry.w KnucklesAni_Lying		; 32 ; $20
+				offsetTableEntry.w KnucklesAni_LieDown		; 33 ; $21
+				offsetTableEntry.w KnucklesAni_Spindash		; 34 ; $22	;InstaShield
+				offsetTableEntry.w KnucklesAni_Blank		; 35 ; $23	;HaulAss
+				offsetTableEntry.w KnucklesAni_Blank		; 36 ; $24	;Fly
+				offsetTableEntry.w KnucklesAni_Blank		; 37 ; $25	;Carry
+				offsetTableEntry.w KnucklesAni_Blank		; 38 ; $26	;CarryUp
+				offsetTableEntry.w KnucklesAni_Blank		; 39 ; $27	;Tired
+				offsetTableEntry.w KnucklesAni_Blank		; 40 ; $28	;CarryTired
+				offsetTableEntry.w KnucklesAni_Blank		; 41 ; $29	;Swim
+				offsetTableEntry.w KnucklesAni_Blank		; 42 ; $2A	;SwimUp
+				offsetTableEntry.w KnucklesAni_Blank		; 43 ; $2B	;SwimCarry
+				offsetTableEntry.w KnucklesAni_Blank		; 42 ; $2A	;SwimTired
+KnuxAni_Glide_ptr:		offsetTableEntry.w KnucklesAni_Gliding		; 44 ; $2C
+KnuxAni_FallAfterGlide_ptr:	offsetTableEntry.w KnucklesAni_FallFromGlide	; 45 ; $2D
+KnuxAni_ClimbLedge_ptr:		offsetTableEntry.w KnucklesAni_GetUp		; 46 ; $2E
+KnuxAni_LandAfterGlide_ptr:	offsetTableEntry.w KnucklesAni_HardFall		; 47 ; $2F
+KnuxAni_ShadowBox_ptr:		offsetTableEntry.w KnucklesAni_Badass		; 48 ; $30
+				offsetTableEntry.w KnucklesAni_HangFromTails		; 49 ; $2A
 
 KnucklesAni_Walk:	dc.b $FF,  7,  8,  1,  2,  3,  4,  5,  6,$FF
 	rev02even
@@ -92821,7 +92867,9 @@ KnucklesAni_Transform:
 	dc.b   2,$EB,$EB,$EC,$ED,$EC,$ED,$EC,$ED,$EC,$ED,$EC,$ED
 	dc.b $FD,  0
 	even
-
+KnucklesAni_HangFromTails:
+	dc.b	$13, $91, $90, $90, $90, $90, $90, $90, $92, $92, $92, $92, $92, $92, $91, $91, $FF
+	even
 MapUnc_Knuckles:		include		"mappings/sprite/Knuckles.asm"
 				even
 MapRUnc_Knuckles:		include		"mappings/spriteDPLC/Knuckles.asm"
@@ -94115,6 +94163,11 @@ return_1B09E_2:
 	rts
 ; End of function Knuckles_DoLevelCollision2
 ObjD0:
+	;note this was helpful and used
+	;Port Knuckles into Sonic 2
+	;(Original guide by MainMemory)
+	;(Rewrite, additional steps and custom assets by Painto)
+	;https://info.sonicretro.org/SCHG_How-to:Port_Knuckles_into_Sonic_2
 	; a0=character
 	tst.w	(Debug_placement_mode).w	; is debug mode being used?
 	bne.s	.debug			; if not, branch
