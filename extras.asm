@@ -68,18 +68,20 @@ ObjBB_Main:
 	bsr.s	LowerCloneSafeTimer
 	bsr.s	CheckIfDies
 .displayclone:
+	btst	#0,invincibility_time+1(a0)		;does the clone have invunerable time? (disable damage)
+	bne.s	PlayerDontKill				; If there was any time left, don't display to indicate unhurtable.
 	bsr.w	LoadCloneSonicDynPLC
 	jmp	DisplaySprite
 CheckIfDies:
 	tst.b	(Update_HUD_timer).w	; has Sonic reached the end of the act?
-	beq.s	PlayerDontKill		; if yes, branch
+	beq.s	CloneSafeInteractObj		; if yes, branch
 	btst	#status_secondary.invincible,(MainCharacter+status_secondary).w	; is Sonic invincible?
-	bne.s	PlayerDontKill			; if yes, branch
+	bne.s	CloneSafeInteractObj			; if yes, branch
 	cmpi.b	#AniIDSonAni_InstaShield,(MainCharacter+anim).w	;is Sonic instashield
 	beq.w	PlayerDontKill	;if yes, don't
 	btst	#0,(MainCharacter+obj_control).w	; is Sonic interacting with another object that holds him in place or controls his movement somehow?
 	bne.s	CloneSafeInteractObj			; if yes, branch to give clone timer to not hurt sonic
-	tst.w	invincibility_time(a0)		;is the clone have invunerable time? (disable damage)
+	tst.w	invincibility_time(a0)		;does the clone have invunerable time? (disable damage)
 	bhi.s	PlayerDontKill	; If there was any time left, don't continue.
 
 	move.w	(MainCharacter+x_pos).w,d0
@@ -108,6 +110,10 @@ LowerCloneSafeTimer:
 	rts
 CloneSafeInteractObj:
 	move.w	#1*60,invincibility_time(a0) ; 1 second of safety for sonic to leave the object
+	btst	#0,(Level_frame_counter+1).w	;even frame
+	bne.s	.noteven			;if not, branch
+	subq.w	#1,invincibility_time(a0)	;flicker
+.noteven:
 	rts
 
 ; ---------------------------------------------------------------------------
