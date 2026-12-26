@@ -45,6 +45,8 @@ or using UP + A/B/C in the air, being caught and using the P1 D-pad
 
 known issues:
 
+oil ocean zone background breaks once starting from a checkpoint and going left
+
 the clone sonic's palette can look off
 
 clone doesn't copy tails' tails, some sprites are off
