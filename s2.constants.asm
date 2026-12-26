@@ -1233,9 +1233,12 @@ Sonic_Pos_Record_Buf_End:
 Tails_Pos_Record_Buf:		ds.b	$100
 Tails_Pos_Record_Buf_End:
 
+Sonic_Maps_Record_Buf:		ds.b	$80
+
+
 CNZ_saucer_data:		ds.b	$40	; the number of saucer bumpers in a group which have been destroyed. Used to decide when to give 500 points instead of 10
 CNZ_saucer_data_End:
-				ds.b	$C0	; $FFFFE740-$FFFFE7FF ; unused as far as I can tell
+				ds.b	$40	; $FFFFE740-$FFFFE7FF ; unused as far as I can tell
 Ring_Positions:			ds.b	$600
 Ring_Positions_End:
 
@@ -1584,7 +1587,7 @@ Sonic_deceleration:		ds.w	1
 Sonic_Speeds_End:
 
 Sonic_LastLoadedDPLC:		ds.b	1	; mapping frame number when Sonic last had his tiles requested to be transferred from ROM to VRAM. can be set to a dummy value like -1 to force a refresh DMA. was: Sonic_mapping_frame
-				ds.b	1	; $FFFFF767 ; seems unused
+CloneSonic_LastLoadedDPLC:	ds.b	1	; $FFFFF767 ; was unused
 Primary_Angle:			ds.b	1
 				ds.b	1	; $FFFFF769 ; seems unused
 Secondary_Angle:		ds.b	1

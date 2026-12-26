@@ -22,13 +22,7 @@ ObjBB_Index:	offsetTable
 ; BranchTo8_LoadSubObject
 ObjBB_Init:
 	addq.b	#2,routine(a0)	; => Obj01_Control
-	cmpi.	#2,(Player_mode).w	; is the multiple character flag set to 2 (Tails)?
-	beq.s	TailsArtTileclone		; if yes, load Tails data
-	move.w	#make_art_tile(ArtTile_ArtUnc_Sonic,1,0),art_tile(a0)
-	jsr	Adjust2PArtPointer
-	bra.s	AfterTiles
-TailsArtTileclone:
-	move.w	#make_art_tile(ArtTile_ArtUnc_Tails,1,0),art_tile(a0)
+	move.w	#make_art_tile(ArtTile_ArtNem_Shield,1,0),art_tile(a0)
 	jsr	Adjust2PArtPointer
 AfterTiles:
 	move.l	(MainCharacter+mappings),mappings(a0)	; load player mappings
@@ -45,7 +39,12 @@ ObjBB_StartMove:
 	rts
 ObjBB_Main:
 	cmpi.b	#6,(MainCharacter+routine).w	; is Sonic already dead?
-	bhs.w	.skipupdatexypos		; if yes, branch 
+	blo.w	.notdead		; if yes, branch 
+.dead:
+	move.b	(MainCharacter+mapping_frame).w,mapping_frame(a0)
+	move.b	(MainCharacter+render_flags).w,render_flags(a0)
+	bra.s	.displayclone
+.notdead
 	move.w	#$F0,d1				; giving the object an even older entry
 	move.w	(Sonic_Pos_Record_Index).w,d0
 	lea	(Sonic_Pos_Record_Buf).w,a1
@@ -58,23 +57,26 @@ ObjBB_Main:
 	lea	(a1,d0.w),a1
 	move.w	(a1)+,x_pos(a0)			; Use previous player x_pos
 	move.w	(a1)+,y_pos(a0)			; Use previous player y_pos
+.recordmaps:
+	lea	(Sonic_Maps_Record_Buf).w,a1
+	lea	(a1,d0.w),a1
+	move.b	(a1)+,mapping_frame(a0)			; Use previous player x_pos
+	move.b	(a1)+,render_flags(a0)			; Use previous player y_pos
+
+
 .skipupdatexypos:
-	jsr	LowerCloneSafeTimer
-	jsr	CheckIfDies
-	jsr	CopyPlayerFrames
+	bsr.s	LowerCloneSafeTimer
+	bsr.s	CheckIfDies
+.displayclone:
+	bsr.w	LoadCloneSonicDynPLC
 	jmp	DisplaySprite
-CopyPlayerFrames:
-	move.b	(MainCharacter+obFrame).w,obFrame(a0)	; Use player's current mapping_frame
-	move.b	(MainCharacter+render_flags).w,render_flags(a0)	; Use player's current render_flags
-	move.w	(MainCharacter+priority).w,priority(a0)		; Use player's current priority
-	rts
 CheckIfDies:
 	tst.b	(Update_HUD_timer).w	; has Sonic reached the end of the act?
 	beq.s	PlayerDontKill		; if yes, branch
 	btst	#status_secondary.invincible,(MainCharacter+status_secondary).w	; is Sonic invincible?
 	bne.s	PlayerDontKill			; if yes, branch
-		cmpi.b	#AniIDSonAni_InstaShield,(MainCharacter+anim).w	;is Sonic instashield
-		beq.w	PlayerDontKill	;if yes, don't
+	cmpi.b	#AniIDSonAni_InstaShield,(MainCharacter+anim).w	;is Sonic instashield
+	beq.w	PlayerDontKill	;if yes, don't
 	btst	#0,(MainCharacter+obj_control).w	; is Sonic interacting with another object that holds him in place or controls his movement somehow?
 	bne.s	CloneSafeInteractObj			; if yes, branch to give clone timer to not hurt sonic
 	tst.w	invincibility_time(a0)		;is the clone have invunerable time? (disable damage)
@@ -107,6 +109,42 @@ LowerCloneSafeTimer:
 CloneSafeInteractObj:
 	move.w	#1*60,invincibility_time(a0) ; 1 second of safety for sonic to leave the object
 	rts
+
+; ---------------------------------------------------------------------------
+; Clone Sonic pattern loading subroutine
+; ---------------------------------------------------------------------------
+
+LoadCloneSonicDynPLC:
+	move.b	mapping_frame(a0),d0		; get the player's current frame
+; loc_1B84E:
+LoadCloneSonicDynPLC_Part2:
+	cmp.b	(CloneSonic_LastLoadedDPLC).w,d0	; has the frame changed?
+	beq.	.end			; if not, nothing to do
+	move.b	d0,(CloneSonic_LastLoadedDPLC).w	; update cached frame number
+	cmpi.b	#ObjID_Sonic,(MainCharacter+id).w	;is the character Sonic?
+	beq.s	.sonic				;if yes, load his graphics
+	cmpi.b	#ObjID_Tails,(MainCharacter+id).w	;is the character Tails?
+	beq.s	.tails				;if yes, load his graphics
+	cmpi.b	#ObjID_Knuckles,(MainCharacter+id).w	;is the character Knuckles?
+	beq.s	.knuckles				;if yes, load his graphics
+.sonic
+	lea	(MapRUnc_Sonic).l,a2		; load Sonic DPLC table
+	move.l	#ArtUnc_Sonic,d6		; base Sonic art pointer
+	bra.s	.loadp1art
+.tails
+	lea	(MapRUnc_Tails).l,a2		; load Tails DPLC table
+	move.l	#ArtUnc_Tails,d6		; base Tails art pointer
+	bra.s	.loadp1art
+.knuckles
+	lea	(MapRUnc_Knuckles).l,a2		; load Knuckles DPLC table
+	move.l	#ArtUnc_Knuckles,d6		; base Knuckles art pointer
+.loadp1art:
+	move.w	#tiles_to_bytes(ArtTile_ArtNem_Shield),d4	; starting VRAM tile
+	jmp	(LoadDynPLC).l			; load DPLC
+.end:
+	rts					; return
+
+
 ; ===========================================================================
 ;Subroutine to let Tails fly ala Sonic 3 (prototype)
 ; ===========================================================================

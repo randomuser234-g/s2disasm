@@ -204,12 +204,23 @@ Knuckles_RecordPos:
 	move.w	y_pos(a0),(a1)+
 	addq.b	#4,(Sonic_Pos_Record_Index+1).w
 
+;added maps buffer for clone sonic
+;added maps buffer for clone sonic
+	cmpa.w	#MainCharacter,a0		;is knuckles the main character?	
+	bne.s	.dontrecord				;if not, don't record into sonic's buffer
+
+	lea	(Sonic_Maps_Record_Buf).w,a1
+	lea	(a1,d0),a1
+	move.b	mapping_frame(a0),(a1)+
+	move.b	render_flags(a0),(a1)+
+
+;end of maps buffer related
+;character check, if not p1, no record stats for tails
 	lea	(Sonic_Stat_Record_Buf).w,a1
 	lea	(a1,d0.w),a1
 	move.w	(Ctrl_1_Logical).w,(a1)+
-			;move.w	status(a0),(a1)+ ; Copies `status` AND the byte after it...
-	move.b	status(a0),(a1)+ ; Copies `status`
-	move.b	mapping_frame(a0),(a1)+ ; Copies `mapping_frame`	;added for clone sonic
+	move.w	status(a0),(a1)+ ; Copies `status` AND the byte after it...
+.dontrecord:
 	rts
 ; End of subroutine Knuckles_RecordPos
 

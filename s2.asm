@@ -36300,14 +36300,24 @@ Sonic_RecordPos:
 	move.w	y_pos(a0),(a1)+
 	addq.b	#4,(Sonic_Pos_Record_Index+1).w
 
+;added maps buffer for clone sonic
+	cmpa.w	#MainCharacter,a0		;is sonic the main character?	
+	bne.s	.dontrecord				;if not, don't record into sonic's buffer
+
+	lea	(Sonic_Maps_Record_Buf).w,a1
+	lea	(a1,d0),a1
+	move.b	mapping_frame(a0),(a1)+
+	move.b	render_flags(a0),(a1)+
+
+;end of maps buffer related
+;character check, if not p1, no record stats for tails
 	lea	(Sonic_Stat_Record_Buf).w,a1
 	lea	(a1,d0.w),a1
 	move.w	(Ctrl_1_Logical).w,(a1)+
-			;move.w	status(a0),(a1)+ ; Copies `status` AND the byte after it...
-	move.b	status(a0),(a1)+ ; Copies `status`
-	move.b	mapping_frame(a0),(a1)+ ; Copies `mapping_frame`	;added for clone sonic
+	move.w	status(a0),(a1)+ ; Copies `status` AND the byte after it...
+.dontrecord:
 	rts
-; End of subroutine Sonic_RecordPos
+	; End of subroutine Sonic_RecordPos
 
 ; ---------------------------------------------------------------------------
 ; Subroutine for Sonic when he's underwater
@@ -38975,6 +38985,16 @@ Obj02_Init_Continued:
 	move.b	#ObjID_TailsTails,(Tails_Tails+id).w ; load Obj05 (Tails' Tails) at $FFFFD000
 	move.w	a0,(Tails_Tails+parent).w ; set its parent object to this
 
+	;add thing to set tails position to 0
+	move.w	#0,(Tails_Pos_Record_Index).w
+
+	move.w	#$3F,d2
+-	bsr.w	Tails_RecordPos
+	subq.w	#4,a1
+	move.l	#0,(a1)
+	dbf	d2,-
+
+
 ; ---------------------------------------------------------------------------
 ; Normal state for Tails
 ; ---------------------------------------------------------------------------
@@ -39570,15 +39590,19 @@ Tails_RecordPos:
 	move.w	y_pos(a0),(a1)+
 	addq.b	#4,(Tails_Pos_Record_Index+1).w
 
-	cmpa.w	#MainCharacter,a0			;is tails the main character?
-	bne.s	.dontrecord				;if not, don't record to sonic's buffer
-	lea	(Sonic_Stat_Record_Buf).w,a1
-	lea	(a1,d0.w),a1
-	move.w	(Ctrl_2_Logical).w,(a1)+
-	move.b	status(a0),(a1)+ ; Copies `status`
-	move.b	mapping_frame(a0),(a1)+ ; Copies `mapping_frame`	;added for clone sonic
-.dontrecord:
+;added maps buffer for clone sonic
+	cmpa.w	#MainCharacter,a0		;is tails the main character?	
+	bne.s	.dontrecord				;if not, don't record into sonic's buffer
+
+	lea	(Sonic_Maps_Record_Buf).w,a1
+	lea	(a1,d0),a1
+	move.b	mapping_frame(a0),(a1)+
+	move.b	render_flags(a0),(a1)+
+
+;end of maps buffer related
+.dontrecord
 	rts
+
 ; End of subroutine Tails_RecordPos
 
 ; ---------------------------------------------------------------------------
