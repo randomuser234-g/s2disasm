@@ -51,7 +51,7 @@ useFullWaterTables = 0
 ;	| Set to 1 if you've shifted level IDs around or you want water in levels with a level slot below 8
 debugbuild = 1
 ;	| If 1, level select and debug instantly enabled on the title screen
-yourpast = 0
+yourpast = 1
 ;	| If 1,shield is disabled and clone sonic will appear
 
 ; >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
@@ -419,7 +419,7 @@ GameInit:
 GameClrRAM:
 	move.l	d7,(a6)+
 	dbf	d6,GameClrRAM	; clear RAM ($0000-$FDFF)
-
+	jsr	(InitDMAQueue).l
 	bsr.w	VDPSetupGame
 	bsr.w	JmpTo_SoundDriverLoad
 	bsr.w	JoypadInit
@@ -1719,51 +1719,17 @@ PlaneMapToVRAM_H80_SpecialStage:
 ; ||||||||||||||| S U B R O U T I N E |||||||||||||||||||||||||||||||||||||||
 
 ; sub_144E: DMA_68KtoVRAM: QueueCopyToVRAM: QueueVDPCommand: Add_To_DMA_Queue:
-QueueDMATransfer:
-	movea.l	(VDP_Command_Buffer_Slot).w,a1
-	cmpa.w	#VDP_Command_Buffer_Slot,a1
-	beq.s	.return ; return if there's no more room in the buffer
-
-	; piece together some VDP commands and store them for later...
-	move.w	#$9300,d0 ; command to specify DMA transfer length & $00FF
-	move.b	d3,d0
-	move.w	d0,(a1)+ ; store command
-
-	move.w	#$9400,d0 ; command to specify DMA transfer length & $FF00
-	lsr.w	#8,d3
-	move.b	d3,d0
-	move.w	d0,(a1)+ ; store command
-
-	move.w	#$9500,d0 ; command to specify source address & $0001FE
-	lsr.l	#1,d1
-	move.b	d1,d0
-	move.w	d0,(a1)+ ; store command
-
-	move.w	#$9600,d0 ; command to specify source address & $01FE00
-	lsr.l	#8,d1
-	move.b	d1,d0
-	move.w	d0,(a1)+ ; store command
-
-	move.w	#$9700,d0 ; command to specify source address & $FE0000
-	lsr.l	#8,d1
-	;andi.b	#$7F,d1		; this instruction safely allows source to be in RAM; S3K added this
-	move.b	d1,d0
-	move.w	d0,(a1)+ ; store command
-
-	andi.l	#$FFFF,d2 ; command to specify destination address and begin DMA
-	lsl.l	#2,d2
-	lsr.w	#2,d2
-	swap	d2
-	ori.l	#vdpComm($0000,VRAM,DMA),d2 ; set bits to specify VRAM transfer
-	move.l	d2,(a1)+ ; store command
-
-	move.l	a1,(VDP_Command_Buffer_Slot).w ; set the next free slot address
-	cmpa.w	#VDP_Command_Buffer_Slot,a1
-	beq.s	.return ; return if there's no more room in the buffer
-	move.w	#0,(a1) ; put a stop token at the end of the used part of the buffer
+;QueueDMATransfer:
+	
+	;Add Flamewing's UltraDMAQueue to Sonic 2
+	;(Original guide by JGMR)
+	;(Based on Flamewing's guide on GitHub)
+	;https://info.sonicretro.org/SCHG_How-to:Add_Flamewing%27s_UltraDMAQueue_to_Sonic_2
+	include		"DMA-Queue.asm"
+	even
 ; return_14AA: QueueDMATransfer_Done:
-.return:
-	rts
+;.return:
+	;rts
 ; End of function QueueDMATransfer
 
 
@@ -1776,28 +1742,9 @@ QueueDMATransfer:
 ; ||||||||||||||| S U B R O U T I N E |||||||||||||||||||||||||||||||||||||||
 
 ; sub_14AC: CopyToVRAM: IssueVDPCommands: Process_DMA: Process_DMA_Queue:
-ProcessDMAQueue:
-	lea	(VDP_control_port).l,a5
-	lea	(VDP_Command_Buffer).w,a1
-; loc_14B6: ProcessDMAQueue_Loop:
-.loop
-	move.w	(a1)+,d0
-	beq.s	.done ; branch if we reached a stop token
-	; issue a set of VDP commands...
-	move.w	d0,(a5)		; transfer length
-	move.w	(a1)+,(a5)	; transfer length
-	move.w	(a1)+,(a5)	; source address
-	move.w	(a1)+,(a5)	; source address
-	move.w	(a1)+,(a5)	; source address
-	move.w	(a1)+,(a5)	; destination
-	move.w	(a1)+,(a5)	; destination
-	cmpa.w	#VDP_Command_Buffer_Slot,a1
-	bne.s	.loop ; loop if we haven't reached the end of the buffer
-; loc_14CE: ProcessDMAQueue_Done:
-.done:
-	move.w	#0,(VDP_Command_Buffer).w
-	move.l	#VDP_Command_Buffer,(VDP_Command_Buffer_Slot).w
-	rts
+;ProcessDMAQueue:
+		;found in DMA-Queue.asm
+	;rts
 ; End of function ProcessDMAQueue
 
 
@@ -4337,8 +4284,6 @@ TitleScreen:
 	move.b	#1,(Level_select_flag).w
 	move.b	#1,(Slow_motion_flag).w
 	move.b	#1,(Debug_options_flag).w
-    else
-	nop
     endif
 
 	; And finally fade out.
@@ -4876,8 +4821,7 @@ Level_InitWater:
 	move.w	#$8C87,(a6)			; H res 40 cells, double res interlace
 +
 	move.w	(Hint_counter_reserve).w,(a6)
-	clr.w	(VDP_Command_Buffer).w
-	move.l	#VDP_Command_Buffer,(VDP_Command_Buffer_Slot).w
+	ResetDMAQueue
 	tst.b	(Water_flag).w	; does level have water?
 	beq.s	Level_LoadPal	; if not, branch
 	move.w	#$8014,(a6)	; H-INT enabled
@@ -5223,8 +5167,6 @@ InitPlayers:
 	rts				;don't spawn
 +
 	move.b	#ObjID_CloneSonic,(Sonic_Shield+id).w ; load ObjBB clone Sonic object at shield
-    else
-	nop
     endif
 	rts
 
@@ -5238,8 +5180,6 @@ InitPlayers_Alone: ; either Sonic or Tails but not both
 	move.b	#ObjID_SpindashDust,(Sonic_Dust+id).w ; load Obj08 Sonic's spindash dust/splash object at $FFFFD100
     if yourpast
 	move.b	#ObjID_CloneSonic,(Sonic_Shield+id).w ; load ObjBB clone Sonic object at shield
-    else
-	nop
     endif
 	rts
 ; ===========================================================================
@@ -5252,8 +5192,6 @@ InitPlayers_TailsAlone:
 	addi_.w	#4,(MainCharacter+y_pos).w
     if yourpast
 	move.b	#ObjID_CloneSonic,(Tails_Shield+id).w ; load ObjBB clone Sonic object at shield
-    else
-	nop
     endif
 	rts
 ; End of function InitPlayers
@@ -5280,8 +5218,6 @@ InitPlayers_KnuxAndTails:
 +
     if yourpast
 	move.b	#ObjID_CloneSonic,(Sonic_Shield+id).w ; load ObjBB clone Sonic object at shield
-    else
-	nop
     endif
 	rts
 
@@ -5290,8 +5226,6 @@ InitPlayers_KnuxAlone:
 	move.b	#ObjID_SpindashDust,(Sonic_Dust+id).w ; load Obj08 Sonic's spindash dust/splash object at $FFFFD100
     if yourpast
 	move.b	#ObjID_CloneSonic,(Sonic_Shield+id).w ; load ObjBB clone Sonic object at shield
-    else
-	nop
     endif
 	rts
 
@@ -6639,6 +6573,7 @@ SpecialStage:
 	sf.b	(SS_2p_Flag).w ; set to 0
 ; (!)
 +
+	ResetDMAQueue
 	move	#$2700,sr		; Mask all interrupts
 	lea	(VDP_control_port).l,a6
 	move.w	#$8B03,(a6)		; EXT-INT disabled, V scroll by screen, H scroll by line
@@ -6673,16 +6608,17 @@ SpecialStage:
 ; | Now we clear out some regions in main RAM where we want to store some  |
 ; | of our data structures.                                                |
 ; \------------------------------------------------------------------------/
-    if fixBugs
+	;remove use of fixbugs
+    ;if fixBugs
 	clearRAM Sprite_Table,Sprite_Table_End
 	clearRAM SS_Horiz_Scroll_Buf_1,SS_Horiz_Scroll_Buf_1+HorizontalScrollBuffer.len
 	clearRAM SS_Shared_RAM,SS_Shared_RAM_End
-    else
+    ;else
 	; These '+4's shouldn't be here; 'clearRAM' accidentally clears an additional 4 bytes.
-	clearRAM Sprite_Table,Sprite_Table_End+4
-	clearRAM SS_Horiz_Scroll_Buf_1,SS_Horiz_Scroll_Buf_1+HorizontalScrollBuffer.len+4
-	clearRAM SS_Shared_RAM,SS_Shared_RAM_End+4
-    endif
+	;clearRAM Sprite_Table,Sprite_Table_End+4
+	;clearRAM SS_Horiz_Scroll_Buf_1,SS_Horiz_Scroll_Buf_1+HorizontalScrollBuffer.len+4
+	;clearRAM SS_Shared_RAM,SS_Shared_RAM_End+4
+    ;endif
 	clearRAM Object_Display_Lists,Object_Display_Lists_End
 	clearRAM Object_RAM,Object_RAM_End
 
@@ -6691,8 +6627,7 @@ SpecialStage:
 	; overwriting the special stage's graphics.
 	; In a bizarre twice of luck, the above bug actually nullifies this bug: the excessive
 	; SS_Shared_RAM clear sets VDP_Command_Buffer to 0, just like the below code.
-	clr.w	(VDP_Command_Buffer).w
-	move.l	#VDP_Command_Buffer,(VDP_Command_Buffer_Slot).w
+	ResetDMAQueue
     endif
 
 	move	#$2300,sr
@@ -6844,8 +6779,7 @@ SpecialStage:
 	move.w	#$8C81,(a6)		; H res 40 cells, no interlace, S/H disabled
 	bsr.w	ClearScreen
 	jsrto	JmpTo_Hud_Base
-	clr.w	(VDP_Command_Buffer).w
-	move.l	#VDP_Command_Buffer,(VDP_Command_Buffer_Slot).w
+	ResetDMAQueue
 	move	#$2300,sr
 	moveq	#PalID_Result,d0
 	bsr.w	PalLoad_Now
@@ -10500,8 +10434,7 @@ ContinueScreen:
 	; around the next frame. The problem here is, the art is queued, you
 	; die, get a Game Over, advance to the Continue screen, and then
 	; finally the art is loaded.
-	clr.w	(VDP_Command_Buffer).w
-	move.l	#VDP_Command_Buffer,(VDP_Command_Buffer_Slot).w
+	ResetDMAQueue
 
 	; The game leaves this flag set after a Game Over, which causes
 	; Sonic to animate incorrectly.
@@ -10789,8 +10722,8 @@ ObjDB_Sonic_Init:
 ObjDB_Sonic_Wait:
 	tst.b	(Ctrl_1_Press).w	; is start pressed?
 	bmi.s	ObjDB_Sonic_StartRunning ; if yes, branch
-	jsr	(Sonic_Animate).l
-	jmp	(LoadSonicDynPLC).l
+	jsr	(SonicKnuckles_ChkAnimate).l
+	jmp	(SonicKnuckles_ChkDynPLC).l
 ; ---------------------------------------------------------------------------
 ; loc_7BE4:
 ObjDB_Sonic_StartRunning:
@@ -10811,8 +10744,8 @@ ObjDB_Sonic_Run:
 	addi.w	#$20,inertia(a0)
 +
 	jsr	(ObjectMove).l
-	jsr	(Sonic_Animate).l
-	jmp	(LoadSonicDynPLC).l
+	jsr	(SonicKnuckles_ChkAnimate).l
+	jmp	(SonicKnuckles_ChkDynPLC).l
 ; ===========================================================================
 ; loc_7C22:
 ObjDB_Tails_Init:
@@ -10933,8 +10866,7 @@ TwoPlayerResults:
     else
 	bsr.w	PlaneMapToVRAM_H40
     endif
-	clr.w	(VDP_Command_Buffer).w
-	move.l	#VDP_Command_Buffer,(VDP_Command_Buffer_Slot).w
+	ResetDMAQueue
 	clr.b	(Level_started_flag).w
 	clr.w	(Anim_Counters).w
 	lea	(Anim_SonicMilesBG).l,a2
@@ -11904,8 +11836,7 @@ MenuScreen:
 	clearRAM Object_RAM,Object_RAM_End
 
 	; load background + graphics of font/LevSelPics
-	clr.w	(VDP_Command_Buffer).w
-	move.l	#VDP_Command_Buffer,(VDP_Command_Buffer_Slot).w
+	ResetDMAQueue
 	move.l	#vdpComm(tiles_to_bytes(ArtTile_ArtNem_FontStuff),VRAM,WRITE),(VDP_control_port).l
 	lea	(ArtNem_FontStuff).l,a0
 	bsr.w	NemDec
@@ -36196,23 +36127,10 @@ Obj01_Index:	offsetTable
 ; ===========================================================================
 ; loc_19F76: Obj_01_Sub_0: Obj01_Main:
 Obj01_Init:
-	move.b	#0,(Player1_character_id).w		;0 for sonic, 1 for tails, 2 for knuckles
-	cmpi.b	#ObjID_Knuckles,id(a0)			;is this knuckles?
-	beq.s	.knuxpicked				;if yes load his assets 
-	bra.s	.charpicked				;otherwise sonic
-.knuxpicked:
-	move.b	#2,(Player1_character_id).w		;0 for sonic, 1 for tails, 2 for knuckles
-.charpicked:
 	addq.b	#2,routine(a0)	; => Obj01_Control
 	move.b	#$13,y_radius(a0) ; this sets Sonic's collision height (2*pixels)
 	move.b	#9,x_radius(a0)
-	cmpi.b	#2,(Player1_character_id).w	;knuckles?
-	beq.s	.knux				;if yes, knuckles
 	move.l	#MapUnc_Sonic,mappings(a0)
-	bra.s	.mapspicked
-.knux:
-	move.l	#MapUnc_Knuckles,mappings(a0)
-.mapspicked
 	move.b	#2,priority(a0)
 	move.b	#$18,width_pixels(a0)
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
@@ -36385,8 +36303,9 @@ Sonic_RecordPos:
 	lea	(Sonic_Stat_Record_Buf).w,a1
 	lea	(a1,d0.w),a1
 	move.w	(Ctrl_1_Logical).w,(a1)+
-	move.w	status(a0),(a1)+ ; Copies `status` AND the byte after it...
-
+			;move.w	status(a0),(a1)+ ; Copies `status` AND the byte after it...
+	move.b	status(a0),(a1)+ ; Copies `status`
+	move.b	mapping_frame(a0),(a1)+ ; Copies `mapping_frame`	;added for clone sonic
 	rts
 ; End of subroutine Sonic_RecordPos
 
@@ -36489,8 +36408,6 @@ Obj01_MdNormal_Checks:
 	move.b	(Ctrl_1_Press_Logical).w,d0
 	andi.b	#button_B_mask|button_C_mask|button_A_mask,d0
 	bne.s	Obj01_MdNormal
-	cmpi.b	#2,(Player1_character_id).w	;is knuckles?
-	beq.s	Obj01_MdNormal				;if yes, skip get up stuff
 	cmpi.b	#AniIDSonAni_Blink,anim(a0)
 	beq.s	return_1A2DE
 	cmpi.b	#AniIDSonAni_GetUp,anim(a0)
@@ -36528,12 +36445,6 @@ return_1A2DE:
 ; Called if Sonic is airborne, but not in a ball (thus, probably not jumping)
 ; loc_1A2E0: Obj01_MdJump
 Obj01_MdAir:
-	cmpi.b	#2,(Player1_character_id).w	;is knuckles?
-	bne.s	.notknux		;if not, branch
-	tst.b	double_jump_flag(a0)		;doublejump active?
-	beq.s	.notknux		;if not, branch
-	jmp	Obj01_MdAir_Gliding	;branch to knuckles gliding code
-.notknux:
 	bsr.w	Sonic_JumpHeight
 	bsr.w	Sonic_ChgJumpDir
 	bsr.w	Sonic_LevelBound
@@ -36636,8 +36547,6 @@ Obj01_NotRight:
 	subq.w	#2,d2
 	add.w	x_pos(a0),d1
 	sub.w	x_pos(a1),d1
-	cmpi.b	#2,(Player1_character_id).w	;is knuckles?
-	beq.w	SuperSonic_Balance			;if yes, use simpler balancing code
 	tst.b	(Super_Sonic_flag).w
 	bne.w	SuperSonic_Balance
 	cmpi.w	#2,d1
@@ -36698,8 +36607,6 @@ Sonic_Balance:
 	jsr	(ChkFloorEdge).l
 	cmpi.w	#$C,d1
 	blt.w	Sonic_Lookup
-	cmpi.b	#2,(Player1_character_id).w	;is knuckles?
-	beq.w	SuperSonic_Balance2			;if yes, use simpler balancing code
 	tst.b	(Super_Sonic_flag).w
 	bne.w	SuperSonic_Balance2
 	cmpi.b	#3,next_tilt(a0)
@@ -37419,8 +37326,6 @@ Sonic_Jump:
 	bsr.w	CalcRoomOverHead
 	cmpi.w	#6,d1			; does Sonic have enough room to jump?
 	blt.w	return_1AAE6		; if not, branch
-	cmpi.b	#2,(Player1_character_id).w	;is knuckles?
-	beq.w	.knux			;if yes, smaller jump height
 	move.w	#$680,d2
 	tst.b	(Super_Sonic_flag).w
 	beq.s	.nosuper
@@ -37429,13 +37334,6 @@ Sonic_Jump:
 	btst	#status.player.underwater,status(a0)	; Test if underwater
 	beq.s	.notunderwater
 	move.w	#$380,d2	; set lower jump speed if underwater
-	bra.s	.notunderwater
-.knux:
-	move.w	#$600,d2
-	btst	#status.player.underwater,status(a0)	; Test if underwater
-	beq.s	.notunderwater
-	move.w	#$300,d2	; set lower jump speed if underwater
-
 .notunderwater:
 	moveq	#0,d0
 	move.b	angle(a0),d0
@@ -38169,7 +38067,10 @@ Sonic_ResetOnFloor_Part2:
 	; when they mean to call Tails_ResetOnFloor_Part2, so fix that here
 	_cmpi.b	#ObjID_Tails,id(a0)	; is this object ID Tails (obj02)?
 	beq.w	Tails_ResetOnFloor_Part2	; if yes, branch to the Tails version of this code
-
+	_cmpi.b	#ObjID_Knuckles,id(a0)	; is this object ID Knuckles (objD0)?
+	bne.w	.notknuckles		; if not, stay in Sonic's code
+	jmp	Knuckles_ResetOnFloor_Part2	; if yes, branch to the Knuckles version of this code
+.notknuckles:
 	move.b	y_radius(a0),d0
 	move.b	#19,y_radius(a0)
 	move.b	#9,x_radius(a0)
@@ -38420,10 +38321,6 @@ Obj01_Respawning:
 
 ; loc_1B350:
 Sonic_Animate:
-	cmpi.b	#2,(Player1_character_id).w	;knuckles?
-	bne.s	.notknux
-	jmp	Knuckles_Animate		;if yes, use different animation code
-.notknux:
 	lea	(SonicAniData).l,a1
 	tst.b	(Super_Sonic_flag).w
 	beq.s	.notsuper
@@ -38937,53 +38834,61 @@ SupSonAni_Transform:	dc.b   2,$6D,$6D,$6E,$6E,$6F,$70,$71,$70,$71,$70,$71,$70,$7
 
 ; loc_1B848:
 LoadSonicDynPLC:
-
-	moveq	#0,d0
-	move.b	mapping_frame(a0),d0	; load frame number
+	move.b	mapping_frame(a0),d0		; get Sonic's current frame
 ; loc_1B84E:
 LoadSonicDynPLC_Part2:
-	cmp.b	(Sonic_LastLoadedDPLC).w,d0
-	beq.s	return_1B89A
-	move.b	d0,(Sonic_LastLoadedDPLC).w
-	cmpi.b	#2,(Player1_character_id).w	;is knuckles?
-	beq.s	.knux
-	lea	(MapRUnc_Sonic).l,a2
-	bra.s	.dplcchosen
-.knux
-	lea	(MapRUnc_Knuckles).l,a2
-.dplcchosen:
-	add.w	d0,d0
-	adda.w	(a2,d0.w),a2
-	move.w	(a2)+,d5
-	subq.w	#1,d5
-	bmi.s	return_1B89A
-	move.w	#tiles_to_bytes(ArtTile_ArtUnc_Sonic),d4
-; loc_1B86E:
-SPLC_ReadEntry:
-	moveq	#0,d1
-	move.w	(a2)+,d1
-	move.w	d1,d3
-	lsr.w	#8,d3
-	andi.w	#$F0,d3
-	addi.w	#$10,d3
-	andi.w	#$FFF,d1
-	lsl.l	#5,d1
-	cmpi.b	#2,(Player1_character_id).w	;knuckles?
-	beq.s	.knux				;if yes, knuckles
-	addi.l	#ArtUnc_Sonic,d1
-	bra.s	.loadart
-.knux:
-	addi.l	#ArtUnc_Knuckles,d1
-.loadart:
-	move.w	d4,d2
-	add.w	d3,d4
-	add.w	d3,d4
-	jsr	(QueueDMATransfer).l
-	dbf	d5,SPLC_ReadEntry	; repeat for number of entries
+	cmp.b	(Sonic_LastLoadedDPLC).w,d0	; has the frame changed?
+	beq.s	return_1B89A			; if not, nothing to do
+	move.b	d0,(Sonic_LastLoadedDPLC).w	; update cached frame number
+	lea	(MapRUnc_Sonic).l,a2		; load Sonic DPLC table
+	move.l	#ArtUnc_Sonic,d6		; base Sonic art pointer
+.sonic:
+	move.w	#tiles_to_bytes(ArtTile_ArtUnc_Sonic),d4	; starting VRAM tile
+	jmp	(LoadDynPLC).l			; load DPLC
 
 return_1B89A:
-	rts
+	rts					; return
 ; ===========================================================================
+;routine to load DPLC and animations for all characters
+Player_ChkDynPLC:
+	cmpi.w	#3,(Player_mode).w	;is knuckles?
+	bge.s	.knux			;if yes, branch
+	cmpi.w	#2,(Player_mode).w	;is tails?
+	beq.s	.tails			;if yes, branch
+	bra.s	LoadSonicDynPLC		;if not, sonic
+.knux:
+	jmp	LoadKnucklesDynPLC
+.tails:
+	bra.w	LoadTailsDynPLC
+; ===========================================================================
+Player_ChkAnimate:
+	cmpi.w	#3,(Player_mode).w	;is knuckles?
+	bge.s	.knux			;if yes, branch
+	cmpi.w	#2,(Player_mode).w	;is tails?
+	beq.s	.tails			;if yes, branch
+	bra.w	Sonic_Animate		;if not, sonic
+.knux:
+	jmp	Knuckles_Animate
+.tails:
+	bra.w	Tails_Animate
+; ===========================================================================
+
+;routine to load DPLC and animations for all characters except tails (used on continue screen)
+SonicKnuckles_ChkDynPLC:
+	cmpi.w	#3,(Player_mode).w	;is knuckles?
+	bge.s	.knux			;if yes, branch
+	bra.s	LoadSonicDynPLC		;if not, sonic
+.knux:
+	jmp	LoadKnucklesDynPLC
+; ===========================================================================
+SonicKnuckles_ChkAnimate:
+	cmpi.w	#3,(Player_mode).w	;is knuckles?
+	bge.s	.knux			;if yes, branch
+	bra.w	Sonic_Animate		;if not, sonic
+.knux:
+	jmp	Knuckles_Animate
+; ===========================================================================
+
 
 	jmpTos0 JmpTo_KillCharacter
 
@@ -39034,7 +38939,6 @@ Obj02_Init:
 	move.w	#$80,(Tails_deceleration).w	; set Tails' deceleration
 	cmpi.w	#2,(Player_mode).w
 	bne.s	Obj02_Init_2Pmode
-	move.b	#1,(Player1_character_id).w		;0 for sonic, 1 for tails, 2 for knuckles
 	tst.b	(Last_star_pole_hit).w
 	bne.s	Obj02_Init_Continued
 	; only happens when not starting at a checkpoint:
@@ -39666,6 +39570,14 @@ Tails_RecordPos:
 	move.w	y_pos(a0),(a1)+
 	addq.b	#4,(Tails_Pos_Record_Index+1).w
 
+	cmpa.w	#MainCharacter,a0			;is tails the main character?
+	bne.s	.dontrecord				;if not, don't record to sonic's buffer
+	lea	(Sonic_Stat_Record_Buf).w,a1
+	lea	(a1,d0.w),a1
+	move.w	(Ctrl_2_Logical).w,(a1)+
+	move.b	status(a0),(a1)+ ; Copies `status`
+	move.b	mapping_frame(a0),(a1)+ ; Copies `mapping_frame`	;added for clone sonic
+.dontrecord:
 	rts
 ; End of subroutine Tails_RecordPos
 
@@ -41859,20 +41771,14 @@ TailsAni_SwimTired:	dc.b	$B, $9A, $9B, $9C, $9B, $FF
 
 ; loc_1D184:
 LoadTailsTailsDynPLC:
-	moveq	#0,d0
-	move.b	mapping_frame(a0),d0
-	cmp.b	(TailsTails_LastLoadedDPLC).w,d0
-	beq.s	return_1D1FE
-	move.b	d0,(TailsTails_LastLoadedDPLC).w
-	lea	(MapRUnc_Tails).l,a2
-	add.w	d0,d0
-	adda.w	(a2,d0.w),a2
-	move.w	(a2)+,d5
-	subq.w	#1,d5
-	bmi.s	return_1D1FE
-	move.w	#tiles_to_bytes(ArtTile_ArtUnc_Tails_Tails),d4
-	bra.s	TPLC_ReadEntry
-
+	move.b	mapping_frame(a0),d0		; get Tails' Tails' current frame
+	cmp.b	(TailsTails_LastLoadedDPLC).w,d0	; has the frame changed?
+	beq.s	return_1D1FE			; if not, nothing to do
+	move.b	d0,(TailsTails_LastLoadedDPLC).w	; update cached frame number
+	lea	(MapRUnc_Tails).l,a2		; load Tails' Tails DPLC table
+	move.w	#tiles_to_bytes(ArtTile_ArtUnc_Tails_Tails),d4	; starting VRAM tile
+	move.l	#ArtUnc_Tails,d6		; base Tails' Tails art pointer
+	jmp	(LoadDynPLC).l			; load DPLC
 ; ---------------------------------------------------------------------------
 ; Tails pattern loading subroutine
 ; ---------------------------------------------------------------------------
@@ -41881,39 +41787,19 @@ LoadTailsTailsDynPLC:
 
 ; loc_1D1AC:
 LoadTailsDynPLC:
-	moveq	#0,d0
-	move.b	mapping_frame(a0),d0	; load frame number
+	move.b	mapping_frame(a0),d0		; get Tails's current frame
 ; loc_1D1B2:
 LoadTailsDynPLC_Part2:
-	cmp.b	(Tails_LastLoadedDPLC).w,d0
-	beq.s	return_1D1FE
-	move.b	d0,(Tails_LastLoadedDPLC).w
-	lea	(MapRUnc_Tails).l,a2
-	add.w	d0,d0
-	adda.w	(a2,d0.w),a2
-	move.w	(a2)+,d5
-	subq.w	#1,d5
-	bmi.s	return_1D1FE
-	move.w	#tiles_to_bytes(ArtTile_ArtUnc_Tails),d4
-; loc_1D1D2:
-TPLC_ReadEntry:
-	moveq	#0,d1
-	move.w	(a2)+,d1
-	move.w	d1,d3
-	lsr.w	#8,d3
-	andi.w	#$F0,d3
-	addi.w	#$10,d3
-	andi.w	#$FFF,d1
-	lsl.l	#5,d1
-	addi.l	#ArtUnc_Tails,d1
-	move.w	d4,d2
-	add.w	d3,d4
-	add.w	d3,d4
-	jsr	(QueueDMATransfer).l
-	dbf	d5,TPLC_ReadEntry	; repeat for number of entries
+	cmp.b	(Tails_LastLoadedDPLC).w,d0	; has the frame changed?
+	beq.s	return_1D1FE			; if not, nothing to do
+	move.b	d0,(Tails_LastLoadedDPLC).w	; update cached frame number
+	lea	(MapRUnc_Tails).l,a2		; load Tails DPLC table
+	move.w	#tiles_to_bytes(ArtTile_ArtUnc_Tails),d4	; starting VRAM tile
+	move.l	#ArtUnc_Tails,d6		; base Tails art pointer
+	jmp	(LoadDynPLC).l			; load DPLC
 
 return_1D1FE:
-	rts
+	rts					; return
 ; ===========================================================================
 ; ----------------------------------------------------------------------------
 ; Object 05 - Tails' tails
@@ -43054,33 +42940,14 @@ loc_1DEE0:
 ; ===========================================================================
 ; loc_1DEE4:
 Obj08_LoadDustOrSplashArt:
-	moveq	#0,d0
-	move.b	mapping_frame(a0),d0
-	cmp.b	obj08_previous_frame(a0),d0
-	beq.s	return_1DF36
-	move.b	d0,obj08_previous_frame(a0)
-	lea	(Obj08_MapRUnc_1E074).l,a2
-	add.w	d0,d0
-	adda.w	(a2,d0.w),a2
-	move.w	(a2)+,d5
-	subq.w	#1,d5
-	bmi.s	return_1DF36
-	move.w	obj08_vram_address(a0),d4
-
--	moveq	#0,d1
-	move.w	(a2)+,d1
-	move.w	d1,d3
-	lsr.w	#8,d3
-	andi.w	#$F0,d3
-	addi.w	#$10,d3
-	andi.w	#$FFF,d1
-	lsl.l	#5,d1
-	addi.l	#ArtUnc_SplashAndDust,d1
-	move.w	d4,d2
-	add.w	d3,d4
-	add.w	d3,d4
-	jsr	(QueueDMATransfer).l
-	dbf	d5,-
+	move.b	mapping_frame(a0),d0		; get current frame
+	cmp.b	obj08_previous_frame(a0),d0	; has the frame changed?
+	beq.s	return_1DF36			; if not, nothing to do
+	move.b	d0,obj08_previous_frame(a0)	; update cached frame number
+	lea	(Obj08_MapRUnc_1E074).l,a2	; load DPLC table
+	move.w	obj08_vram_address(a0),d4	; starting VRAM tile
+	move.l	#ArtUnc_SplashAndDust,d6	; base art pointer
+	jmp	(LoadDynPLC).l			; load DPLC
 
 return_1DF36:
 	rts
@@ -88973,9 +88840,9 @@ Debug_ExitDebugMode:
 	bset	#status.player.in_air,(MainCharacter+status).w
 	rts
 .charcheckdebug:
-		cmpi.b	#1,(Player1_character_id).w	; is the multiple character flag set to 2 (Tails)?
+		cmpi.b	#ObjID_Tails,id(a0)			;is this tails?
 		beq.s	.tailsmap		; if yes, load Tails' mappings
-		cmpi.b	#2,(Player1_character_id).w	;knuckles?
+		cmpi.b	#ObjID_Knuckles,id(a0)			;is this knuckles?
 		beq.s	.knuxmap				;if yes, knuckles
 						;otherwise it load sonic
 
@@ -92202,1985 +92069,8 @@ Sound70:	include "sound/sfx/F0 - Oil Slide.asm"
 	finishBank
 
 ; end of 'ROM'
-; ===========================================================================
-; ----------------------------------------------------------------------------
-; Object BB - sonic clone meant to follow him with seconds of delay
-; ----------------------------------------------------------------------------
-; Sprite_3BB7C:
-ObjBB:
-	tst.w	(Debug_placement_mode).w	;stop from use during debug otherwise buggy mappings
-	beq.w	.continue
-	rts
-.continue:
-	moveq	#0,d0
-	move.b	routine(a0),d0
-	move.w	ObjBB_Index(pc,d0.w),d1
-	jmp	ObjBB_Index(pc,d1.w)
-; ===========================================================================
-; off_3BB8A:
-ObjBB_Index:	offsetTable
-		offsetTableEntry.w ObjBB_Init	; 0
-		offsetTableEntry.w ObjBB_StartMove	; 2
-		offsetTableEntry.w ObjBB_Main	; 4
-; ===========================================================================
-; BranchTo8_LoadSubObject
-ObjBB_Init:
-	addq.b	#2,routine(a0)	; => Obj01_Control
-	cmpi.	#2,(Player_mode).w	; is the multiple character flag set to 2 (Tails)?
-	beq.s	TailsArtTileclone		; if yes, load Tails data
-	move.w	#make_art_tile(ArtTile_ArtUnc_Sonic,1,0),art_tile(a0)
-	jsr	Adjust2PArtPointer
-	bra.s	AfterTiles
-TailsArtTileclone:
-	move.w	#make_art_tile(ArtTile_ArtUnc_Tails,1,0),art_tile(a0)
-	jsr	Adjust2PArtPointer
-AfterTiles:
-	move.l	(MainCharacter+mappings),mappings(a0)	; load player mappings
-		move.w	#$100,priority(a0)
-		move.b	#$9,x_radius(a0)	;same height as tails
-		move.b	#$F,y_radius(a0)
-		move.b	#4,render_flags(a0)
-		rts
-; ===========================================================================
-; BranchTo15_JmpTo39_MarkObjGone
-ObjBB_StartMove:
-	move.w	#5*60,invincibility_time(a0) ; 5 seconds until you die from standstill
-	addq.b	#2,routine(a0)	; => Obj01_Control
-	rts
-ObjBB_Main:
-	cmpi.b	#6,(MainCharacter+routine).w	; is Sonic already dead?
-	bhs.w	.skipupdatexypos		; if yes, branch 
-	cmpi.	#2,(Player_mode).w	; is the multiple character flag set to 2 (Tails)?
-	beq.s	ObjBB_MainTails		; if yes, load Tails data
-	move.w	#$F0,d1				; giving the object an even older entry
-	move.w	(Sonic_Pos_Record_Index).w,d0
-	lea	(Sonic_Pos_Record_Buf).w,a1
-	sub.b	d1,d0
-	lea	(a1,d0.w),a1
-	move.w	(a1)+,x_pos(a0)			; Use previous player x_pos
-	move.w	(a1)+,y_pos(a0)			; Use previous player y_pos
-.skipupdatexypos:
-	jsr	LowerCloneSafeTimer
-	jsr	CheckIfDies
-	jsr	CopyPlayerFrames
-	jmp	DisplaySprite
-ObjBB_MainTails:
-	move.w	#$F0,d1				; 1 second, can fully jump up and down on flat ground before clone starts jump
-	move.w	(Tails_Pos_Record_Index).w,d0
-	lea	(Tails_Pos_Record_Buf).w,a1
-	sub.b	d1,d0
-	lea	(a1,d0.w),a1
-	move.w	(a1)+,x_pos(a0)			; Use previous player x_pos
-	move.w	(a1)+,y_pos(a0)			; Use previous player y_pos
-	jsr	LowerCloneSafeTimer
-	jsr	CheckIfDies
-	jsr	CopyPlayerFrames
-	jmp	DisplaySprite
-CopyPlayerFrames:
-	move.b	(MainCharacter+obFrame).w,obFrame(a0)	; Use player's current mapping_frame
-	move.b	(MainCharacter+render_flags).w,render_flags(a0)	; Use player's current render_flags
-	move.w	(MainCharacter+priority).w,priority(a0)		; Use player's current priority
-	rts
-CheckIfDies:
-	tst.b	(Update_HUD_timer).w	; has Sonic reached the end of the act?
-	beq.s	PlayerDontKill		; if yes, branch
-	btst	#status_secondary.invincible,(MainCharacter+status_secondary).w	; is Sonic invincible?
-	bne.s	PlayerDontKill			; if yes, branch
-		cmpi.b	#AniIDSonAni_InstaShield,(MainCharacter+anim).w	;is Sonic instashield
-		beq.w	PlayerDontKill	;if yes, don't
-	btst	#0,(MainCharacter+obj_control).w	; is Sonic interacting with another object that holds him in place or controls his movement somehow?
-	bne.s	CloneSafeInteractObj			; if yes, branch to give clone timer to not hurt sonic
-	tst.w	invincibility_time(a0)		;is the clone have invunerable time? (disable damage)
-	bhi.s	PlayerDontKill	; If there was any time left, don't continue.
-
-	move.w	(MainCharacter+x_pos).w,d0
-	sub.w	x_pos(a0),d0
-	add.w	#$E,d0	
-	cmpi.w	#$1C,d0		;is the main character within this range?
-	bhs.s	PlayerDontKill	;if not, don't die
-CheckCloneY:
-	move.w	(MainCharacter+y_pos).w,d0
-	sub.w	y_pos(a0),d0
-	add.w	#$E,d0
-	cmpi.w	#$1C,d0		;is the main character within this range?
-	bhs.s	PlayerDontKill	;if not, don't die
-	
-PlayerCollided:
-	cmpi.b	#6,(MainCharacter+routine).w	; is Sonic already dead?
-	bhs.w	PlayerDontKill		; if yes, branch 
-	lea	(MainCharacter).w,a0
-	jmp	KillCharacter
-PlayerDontKill:
-	rts
-LowerCloneSafeTimer:
-	tst.w	invincibility_time(a0)	;check the clone's safe timer
-	beq.s	PlayerDontKill	; If there wasn't any time left, don't continue.
-	subq.w	#1,invincibility_time(a0)
-	rts
-CloneSafeInteractObj:
-	move.w	#1*60,invincibility_time(a0) ; 1 second of safety for sonic to leave the object
-	rts
-; ===========================================================================
-;Subroutine to let Tails fly ala Sonic 3 (prototype)
-; ===========================================================================
-Tails_Flight:
-	tst.w	(Demo_mode_flag).w	; is demo mode on?
-	bne.w	rts_TailsFlight		; if yes, no move
-	;unused timer check, was used at one point	
-	;tst.w	(Two_player_mode).w
-	;bne.s	.skiptimercheck
-	;tst.b	(Update_HUD_timer).w	; has Tails reached the end of the act?
-	;beq.s	rts_TailsFlight		; if yes, don't fly
-.skiptimercheck:
-		btst	#2,status(a0)		; tails is rolling?
-		beq.w	rts_TailsFlight		;if not, don't fly
-		move.b	(Ctrl_2_Press_Logical).w,d0
-		andi.b	#button_B_mask|button_C_mask|button_A_mask,d0 ; is A, B or C pressed?
-		beq.s	rts_TailsFlight		;if not, don't fly
-		btst	#button_up,(Ctrl_1_Held_Logical).w	; is up being pressed?
-		bne.s	.skipcpucheck			; if yes, branch
-		tst.w	(Tails_control_counter).w	; if CPU has control
-		beq.s	rts_TailsFlight		;if yes, don't fly
-.skipcpucheck:
-		; we already checked this earlier...
-		btst	#2,status(a0)
-		beq.s	Offset_0x00E382
-		bclr	#2,status(a0)
-		;move.b	Obj_Height_2(a0),d1			
-		;move.b	Obj_Height_3(a0),Obj_Height_2(a0)
-		;move.b	Obj_Width_3(a0),Obj_Width_2(a0)
-		;sub.b	Obj_Height_3(a0),d1
-		;ext.w	d1
-		;add.w	d1,obY(a0)
-		;move.b	#id_Walk,anim(a0)
-
-Offset_0x00E382:
-		move.b	#1,double_jump_flag(a0)
-		andi.b	#button_B_mask|button_C_mask,d0
-		beq.s	.20anim
-		move.b	#2,double_jump_flag(a0)
-
-;Offset_0x00E394:
-.20anim:
-		move.b	#$F0,(Tails_flight_timer)	;would be 4 seconds, only run decrement every 2nd frame to get 8
-		bsr.w	Tails_SetFlyingAnimation
-
-;Offset_0x00E39A:
-rts_TailsFlight:
-		rts
-; End of function Tails_Flight
-;---------------------------------------------------------------------------------------------------------
-Tails_StartFlying:
-	;note this was used as reference to make animations work and WFZ fix and etc
-	;Add Tails' flying and swimming to Sonic 2
-	;(Original guide by Painto)
-	;https://info.sonicretro.org/SCHG_How-to:Add_Tails%27_flying_and_swimming_to_Sonic_2
-
-	;unused timer check, was used at one point for WFZ fix	
-	;tst.w	(Two_player_mode).w	;2 player mode?
-	;bne.s	.skiptimercheck		;if yes, don't use the timer to stop use of ability
-	;tst.b	(Update_HUD_timer).w	; has Tails reached the end of the act?
-	;beq.s	.noflying		; if yes, don't fly
-.skiptimercheck:
-		cmpi.b	#AniIDTailsAni_Fly,anim(a0)	;is tails in flying animation?
-		beq.s	.flying		;if yes, fly		;otherwise don't fly
-		cmpi.b	#AniIDTailsAni_Carry,anim(a0)	;is tails in flying animation?
-		beq.s	.flying		;if yes, fly		;otherwise don't fly
-		cmpi.b	#AniIDTailsAni_CarryUp,anim(a0)	;is tails in flying animation?
-		beq.s	.flying		;if yes, fly		;otherwise don't fly
-		cmpi.b	#AniIDTailsAni_Tired,anim(a0)	;is tails in flying animation?
-		beq.s	.flying		;if yes, fly		;otherwise don't fly
-		cmpi.b	#AniIDTailsAni_CarryTired,anim(a0)	;is tails in flying animation?
-		beq.s	.flying		;if yes, fly		;otherwise don't fly
-		cmpi.b	#AniIDTailsAni_Swim,anim(a0)	;is tails in flying animation?
-		beq.s	.flying		;if yes, fly		;otherwise don't fly
-		cmpi.b	#AniIDTailsAni_SwimUp,anim(a0)	;is tails in flying animation?
-		beq.s	.flying		;if yes, fly		;otherwise don't fly
-		cmpi.b	#AniIDTailsAni_SwimCarry,anim(a0)	;is tails in flying animation?
-		beq.s	.flying		;if yes, fly		;otherwise don't fly
-		cmpi.b	#AniIDTailsAni_SwimTired,anim(a0)	;is tails in flying animation?
-		beq.s	.flying		;if yes, fly		;otherwise don't fly
-	.noflying:
-		move.b	#0,double_jump_flag(a0)
-		move.b	#0,(Tails_carrying_Sonic).w
-		rts
-	.flying:
-		bsr.w	Tails_SetFlyingAnimation
-		cmpi.b	#1,double_jump_flag(a0)
-		bne.s	FlyP1
-		cmpi.b	#0,(Tails_flight_timer).w		;out of time?
-		beq.s	Tails_Speed2			;if yes, no flying
-		cmpi.b	#AniIDTailsAni_SwimCarry,anim(a0)	;is tails in swim carry animation?
-		beq.s	Tails_Speed2	;if yes, fly		;if yes, don't fly
-		move.b	(Ctrl_2_Press_Logical).w,d0
-		andi.b	#button_B_mask|button_C_mask,d0		;$30?
-		beq.s	Tails_Speed1
-		subi.w	#$40,y_vel(a0)
-		bra.s	Tails_Speed2
-
-;Offset_0x00DC18:
-Tails_Speed1:
-		move.b	(Ctrl_2_Held_Logical).w,d0
-		andi.b	#button_A_mask,d0		;2 flying styles, if A is held, smooth acceleration flight
-		beq.s	Tails_Speed2		;if A isn't held, C must be pressed and will "bob" tails up in the air in multiple spirts, similar to jump
-		subi.w	#$10,y_vel(a0)
-
-;Offset_0x00DC28:
-Tails_Speed2:
-		addi.w	#8,y_vel(a0)
-		cmpi.w	#-$100,y_vel(a0)
-		bge.s	Fly_DoNothing
-		move.w	#-$100,y_vel(a0)
-
-;Offset_0x00DC3C:
-Fly_DoNothing:
-                rts
-; ---------------------------------------------------------------------------
-
-;Offset_0x00DC3E:
-FlyP1:
-		cmpi.b	#0,(Tails_flight_timer).w		;out of time?
-		beq.s	FlyP3			;if yes, no flying
-		cmpi.b	#AniIDTailsAni_SwimCarry,anim(a0)	;is tails in swim carry animation?
-		beq.s	FlyP3	;if yes, fly		;if yes, don't fly
-		move.b	(Ctrl_2_Press_Logical).w,d0
-		andi.b	#button_B_mask|button_C_mask,d0
-		beq.s	FlyP2
-		tst.w	y_vel(a0)
-		bmi.s	FlyP3
-		subi.w	#$300,y_vel(a0)
-		bra.s	FlyP3
-
-;Offset_0x00DC56:
-FlyP2:
-		move.b	(Ctrl_2_Held_Logical).w,d0
-		andi.b	#button_A_mask,d0
-		beq.s	FlyP3
-		tst.w	y_vel(a0)
-		bmi.s	FlyP3
-		subi.w	#$200,y_vel(a0)
-
-;Offset_0x00DC6C:
-FlyP3:
-		addi.w	#8,y_vel(a0)
-		rts
-; End of function Tails_StartFlying
-Tails_SonicControl:
-		move.b	(Ctrl_1_Logical).w,d0
-		andi.b	#button_left_mask|button_right_mask,d0
-		beq.s	.ABC
-		or.b	(Ctrl_2_Logical).w,d0
-		move.b	d0,(Ctrl_2_Logical).w
-.ABC:
-		move.b	(Ctrl_1_Logical).w,d0
-		andi.b	#button_A_mask,d0	;little issue, only A responds to flying
-		beq.s	.BC
-		or.b	(Ctrl_2_Logical).w,d0
-		move.b	d0,(Ctrl_2_Logical).w
-.BC:
-		move.b	(Ctrl_1_Press_Logical).w,d0
-		andi.b	#button_B_mask|button_C_mask,d0	;little issue, only A responds to flying
-		beq.s	.donothing
-		or.b	(Ctrl_2_Press_Logical).w,d0
-		move.b	d0,(Ctrl_2_Press_Logical).w
-
-.donothing:
-		rts
-
-Tails_SetFlyingAnimation:
-		cmpi.b	#0,(Tails_flight_timer).w
-		beq.s	Tails_FlyAnimNoTimer
-		btst	#0,(Level_frame_counter+1).w	;every 2nd frame?
-		beq.s	Tails_FlyAnimNoTimer				;if yes, then decrement the timer
-		subq.b	#1,(Tails_flight_timer).w
-Tails_FlyAnimNoTimer:
-		clr.b	(Tails_CPU_jumping).w		;clear cpu thing, prevent spam of jump
-		btst	#status.player.underwater,status(a0)			;underwater?	
-		bne.w	.underwater			;if yes, play underwater animations
-		cmpi.w	#4,(Tails_CPU_routine).w	; is tails flying in?
-		beq.s	.nottired			;if yes, ignore other animations
-		cmpi.b	#1,(Tails_carrying_Sonic).w		;carrying sonic?
-		beq.s	.carry				;if yes, carrying animation
-		cmpi.b	#0,(Tails_flight_timer).w		;out of time?
-		beq.s	.flytired			;if yes, tired animation
-.nottired:
-		move.b	#AniIDTailsAni_Fly,anim(a0)
-.sound:
-		;sound effect
-		move.b	(Level_frame_counter+1).w,d0
-		addq.b	#8,d0
-		andi.b	#$F,d0
-		bne.s	.skipsound
-		cmpi.w	#4,(Tails_CPU_routine).w	; is tails flying in?
-		beq.s	.normalsound			;if yes, ignore other animations
-		cmpi.b	#0,(Tails_flight_timer).w		;out of time?
-		beq.s	.tiredsound			;if yes, tired animation
-.normalsound
-		move.w	#SndID_Flying,d0
-		jsr	(PlaySound).l
-		rts
-
-.tiredsound:
-		;sound effect
-		move.w	#SndID_FlyingTired,d0
-		jsr	(PlaySound).l
-		rts
-.carry:
-		cmpi.b	#0,(Tails_flight_timer).w		;out of time?
-		beq.s	.carrytired			;if yes, tired animation
-		move.b	#AniIDTailsAni_Carry,anim(a0)
-		tst.w	y_vel(a0)			;flying higher?
-		bpl.s	.sound				;if not, don't do anim
-		move.b	#AniIDTailsAni_CarryUp,anim(a0)		;otherwise, carry up animation
-		bra.s	.sound
-.carrytired:
-		move.b	#AniIDTailsAni_CarryTired,anim(a0)
-		bra.s	.sound
-		
-.flytired:	
-		move.b	#AniIDTailsAni_Tired,anim(a0)
-		bra.s	.sound
-.skipsound:
-
-		rts
-.underwater:
-		cmpi.w	#4,(Tails_CPU_routine).w	; is tails flying in?
-		beq.s	.nottired2			;if yes, ignore other animations
-		cmpi.b	#1,(Tails_carrying_Sonic).w		;carrying sonic?
-		beq.s	.swimcarry				;if yes, carrying animation
-		cmpi.b	#0,(Tails_flight_timer).w		;out of time
-		beq.s	.swimtired			;if yes, tired animation
-.nottired2:
-		move.b	#AniIDTailsAni_Swim,anim(a0)
-		cmpi.w	#4,(Tails_CPU_routine).w	; is tails flying in?
-		beq.s	.skipsound			;if yes, ignore other animations
-		tst.w	y_vel(a0)			;flying higher?
-		bpl.s	.skipsound				;if not, don't do anim
-		move.b	#AniIDTailsAni_SwimUp,anim(a0)		;otherwise, carry up animation
-		rts
-.swimtired:
-		move.b	#AniIDTailsAni_SwimTired,anim(a0)
-		rts
-.swimcarry:
-		move.b	#AniIDTailsAni_SwimCarry,anim(a0)
-		rts
-;custom "instashield" for sonic
-
-Sonic_InstaShield:
-	tst.w	(Demo_mode_flag).w	; is demo mode on?
-	bne.w	rts_SonicInstaShield	; if yes, no move
-	cmpi.b	#ObjID_Tails,(Sidekick+id).w ; does Tails exist
-	bne.s	.skipupchk			;if not, don't care about up
-	btst	#button_up,(Ctrl_1_Held_Logical).w	; is up being pressed?
-	bne.w	rts_SonicInstaShield			; if yes, don't perform move, air assist tails
-.skipupchk:
-	;unused timer check, was used at one point
-	;tst.w	(Two_player_mode).w	;2 player mode?
-	;bne.s	.skiptimercheck		;if yes, don't use the timer to stop use of ability
-	;tst.b	(Update_HUD_timer).w	; has Sonic reached the end of the act?
-	;beq.w	rts_SonicInstaShield		; if yes, don't use move
-.skiptimercheck:
-		cmpi.b	#1,(Tails_carrying_Sonic).w		;carrying sonic?
-		beq.s	rts_SonicInstaShield				;if yes, don't perform instashield/super
-		cmpi.b	#1,double_jump_flag(a0)	;already did it?
-		beq.w	rts_SonicInstaShield	;if yes, don't
-		btst	#2,status(a0)		; sonic is rolling?
-		beq.w	rts_SonicInstaShield		;if not, don't do move
-		move.b	(Ctrl_1_Press_Logical).w,d0
-		andi.b	#button_B_mask|button_C_mask|button_A_mask,d0 ; is A, B or C pressed?
-		beq.s	rts_SonicInstaShield		;if not, don't do move
-		;turn super sonic
-		tst.b	(Super_Sonic_flag).w	; is Sonic already Super?
-		bne.s	.skipsuper		; if yes, don't go super
-		cmpi.b	#7,(Emerald_count).w	; does Sonic have exactly 7 emeralds?
-		bne.s	.skipsuper		; if not, don't go super
-		cmpi.w	#50,(Ring_count).w	; does Sonic have at least 50 rings?
-		blo.w	.skipsuper	;if not, don't go super
-	; fixes a bug where the player can get stuck if transforming at the end of a level
-	tst.b	(Update_HUD_timer).w	; has Sonic reached the end of the act?
-	beq.s	.skipsuper		; if yes, don't go super
-		jmp	Sonic_CheckGoSuper	;otherwise, turning into Super Sonic
-	.skipsuper:
-		cmpi.b	#2,(Player1_character_id).w
-		bne.w	.doinstashield
-		jmp	Knuckles_BeginGlide
-.doinstashield:
-		move.b	#1,double_jump_flag(a0)
-		move.b	#AniIDSonAni_InstaShield,anim(a0)
-	move.b	#SndID_SpikeSwitch,d0 ; play the spike switch sound
-	jsr	PlaySound
-rts_SonicInstaShield:
-		rts
-
-Tails_CarrySonic:	;code copied from obj7F, one of vines in mystic cave zone
-	cmpi.b	#4,routine(a1)	;is sonic alive?
-	bhs.w	.stopcarryingsonic		;if not, stop carrying sonic
-
-	tst.w	(Debug_placement_mode).w		;debug used?
-	bne.w	.stopcarryingsonic		;if yes, stop carrying sonic
-
-	tst.b	(WindTunnel_flag).w	;wind tunnel active?
-	bne.w	.stopcarryingsonic		;if yes, stop carrying sonic
-
-	tst.b	obj_control(a1)	;controlled by objects?
-	bmi.w	.stopcarryingsonic		;if yes, stop carrying sonic
-
-	tst.b	double_jump_flag(a1)	;already started mid air ability?
-	bne.w	.stopcarryingsonic	;if yes, don't carry sonic
-
-	tst.b	spindash_flag(a1)	;already started spindash?
-	bne.w	.stopcarryingsonic	;if yes, don't carry sonic
-
-
-	tst.b	(Tails_carrying_Sonic).w	;carrying sonic?
-	bne.s	.chkdistance		;if yes, check distance between the two with old parameters
-
-;different behavior when first grabbed, stricter
-	move.w	x_pos(a1),d0
-	sub.w	x_pos(a0),d0
-	addi.w	#$C,d0
-	cmpi.w	#$18,d0
-	bhs.w	.stopcarryingsonic
-	move.w	y_pos(a1),d1
-	sub.w	y_pos(a0),d1
-	subi.w	#$1E,d1		;30
-	cmpi.w	#$10,d1		;16
-	bhs.w	.stopcarryingsonic
-	bra.s	.leftorright
-.chkdistance:
-;old behavior when already grabbed
-	btst	#status.player.in_air,status(a1)	;is sonic airborne?
-	beq.w	.stopcarryingsonic	;if he isn't make sure to cancel
-
-	btst	#status.player.on_object,status(a1)	;is sonic on an object?
-	bne.w	.stopcarryingsonic	;if he is make sure to cancel
-
-	move.w	x_pos(a1),d0
-	sub.w	x_pos(a0),d0
-	addi.w	#$C,d0
-	cmpi.w	#$18,d0
-	bhs.w	.bumpandstopcarryingsonic
-	move.w	y_pos(a1),d1
-	sub.w	y_pos(a0),d1
-	subi.w	#$19,d1		;25
-	cmpi.w	#$D,d1		;13
-	bhs.w	.stopcarryingsonic
-
-.leftorright:
-	;face left or right
-	btst	#0,status(a0)		;tails facing left?
-	bne.s	.notleft		;if not, don't face left
-	bclr	#0,status(a1)		;try to copy facing left/right
-	bra.s	.afterdirections
-.notleft:
-	bset	#0,status(a1)		;try to copy facing left/right
-.afterdirections:
-	;be airborne
-	btst	#1,status(a0)		;tails in the air?
-	bne.s	.notairborne		;if not, don't be airborne
-	bclr	#1,status(a1)		;try to copy being in the air
-	bra.s	.afteraircheck
-.notairborne:
-	bset	#1,status(a1)		;try to copy being in the air
-.afteraircheck:
-	clr.w	x_vel(a1)
-	clr.w	y_vel(a1)
-	clr.w	inertia(a1)
-	move.w	x_pos(a0),x_pos(a1)
-	move.w	y_pos(a0),y_pos(a1)
-	move.w	x_vel(a0),x_vel(a1)	;velocity
-	move.w	y_vel(a0),y_vel(a1)
-	addi.w	#$1D,y_pos(a1)	;30		; the 3 numbers edited here may be where on y axis tails should hold sonic
-	move.b	#AniIDSonAni_HangFromTails,anim(a1)
-	move.b	#1,(Tails_carrying_Sonic).w
-	move.b	#0,(Tails_CPU_jumping).w
-	btst	#button_down,(Ctrl_1_Press_Logical).w	; is down being pressed?
-	beq.s	.end			; if not, branch
-	move.b	#AniIDSonAni_Roll,anim(a1)
-	move.b	#AniIDSonAni_Roll,anim(a0)
-	bra.s	.stopcarryingsonic
-.bumpandstopcarryingsonic:
-	move.w	#-$100,y_vel(a1)
-.stopcarryingsonic:
-	move.b	#0,(Tails_carrying_Sonic).w
-		rts
-.end:
-		rts
-
-KnucklesAniData:		offsetTable
-				offsetTableEntry.w KnucklesAni_Walk		;  0 ;   0
-				offsetTableEntry.w KnucklesAni_Run		;  1 ;   1
-				offsetTableEntry.w KnucklesAni_Roll		;  2 ;   2
-				offsetTableEntry.w KnucklesAni_Roll2		;  3 ;   3
-				offsetTableEntry.w KnucklesAni_Push		;  4 ;   4
-				offsetTableEntry.w KnucklesAni_Wait		;  5 ;   5
-				offsetTableEntry.w KnucklesAni_Balance		;  6 ;   6
-				offsetTableEntry.w KnucklesAni_LookUp		;  7 ;   7
-				offsetTableEntry.w KnucklesAni_Duck		;  8 ;   8
-				offsetTableEntry.w KnucklesAni_Spindash		;  9 ;   9
-				offsetTableEntry.w KnucklesAni_Unused		; 10 ;  $A
-				offsetTableEntry.w KnucklesAni_Pull		; 11 ;  $B
-				offsetTableEntry.w KnucklesAni_Balance2		; 12 ;  $C
-				offsetTableEntry.w KnucklesAni_Stop		; 13 ;  $D
-				offsetTableEntry.w KnucklesAni_Float		; 14 ;  $E
-				offsetTableEntry.w KnucklesAni_Float2		; 15 ;  $F
-				offsetTableEntry.w KnucklesAni_Spring		; 16 ; $10
-				offsetTableEntry.w KnucklesAni_Hang		; 17 ; $11
-				offsetTableEntry.w KnucklesAni_Unused_0		; 18 ; $12
-				offsetTableEntry.w KnucklesAni_S3EndingPose	; 19 ; $13
-				offsetTableEntry.w KnucklesAni_WFZHang		; 20 ; $14
-				offsetTableEntry.w KnucklesAni_Bubble		; 21 ; $15
-				offsetTableEntry.w KnucklesAni_DeathBW		; 22 ; $16
-				offsetTableEntry.w KnucklesAni_Drown		; 23 ; $17
-				offsetTableEntry.w KnucklesAni_Death		; 24 ; $18
-				offsetTableEntry.w KnucklesAni_OilSlide		; 25 ; $19
-				offsetTableEntry.w KnucklesAni_Hurt		; 26 ; $1A
-				offsetTableEntry.w KnucklesAni_OilSlide_0	; 27 ; $1B
-				offsetTableEntry.w KnucklesAni_Blank		; 28 ; $1C
-				offsetTableEntry.w KnucklesAni_Unused_1		; 29 ; $1D
-				offsetTableEntry.w KnucklesAni_Unused_2		; 30 ; $1E
-				offsetTableEntry.w KnucklesAni_Transform	; 31 ; $1F
-				offsetTableEntry.w KnucklesAni_Lying		; 32 ; $20
-				offsetTableEntry.w KnucklesAni_LieDown		; 33 ; $21
-				offsetTableEntry.w KnucklesAni_Spindash		; 34 ; $22	;InstaShield
-				offsetTableEntry.w KnucklesAni_Blank		; 35 ; $23	;HaulAss
-				offsetTableEntry.w KnucklesAni_Blank		; 36 ; $24	;Fly
-				offsetTableEntry.w KnucklesAni_Blank		; 37 ; $25	;Carry
-				offsetTableEntry.w KnucklesAni_Blank		; 38 ; $26	;CarryUp
-				offsetTableEntry.w KnucklesAni_Blank		; 39 ; $27	;Tired
-				offsetTableEntry.w KnucklesAni_Blank		; 40 ; $28	;CarryTired
-				offsetTableEntry.w KnucklesAni_Blank		; 41 ; $29	;Swim
-				offsetTableEntry.w KnucklesAni_Blank		; 42 ; $2A	;SwimUp
-				offsetTableEntry.w KnucklesAni_Blank		; 43 ; $2B	;SwimCarry
-				offsetTableEntry.w KnucklesAni_Blank		; 42 ; $2A	;SwimTired
-KnuxAni_Glide_ptr:		offsetTableEntry.w KnucklesAni_Gliding		; 44 ; $2C
-KnuxAni_FallAfterGlide_ptr:	offsetTableEntry.w KnucklesAni_FallFromGlide	; 45 ; $2D
-KnuxAni_ClimbLedge_ptr:		offsetTableEntry.w KnucklesAni_GetUp		; 46 ; $2E
-KnuxAni_LandAfterGlide_ptr:	offsetTableEntry.w KnucklesAni_HardFall		; 47 ; $2F
-KnuxAni_ShadowBox_ptr:		offsetTableEntry.w KnucklesAni_Badass		; 48 ; $30
-				offsetTableEntry.w KnucklesAni_HangFromTails		; 49 ; $2A
-
-KnucklesAni_Walk:	dc.b $FF,  7,  8,  1,  2,  3,  4,  5,  6,$FF
-	rev02even
-
-KnucklesAni_Run:	dc.b $FF,$21,$22,$23,$24,$FF,$FF,$FF,$FF,$FF
-	rev02even
-
-KnucklesAni_Roll:	dc.b $FE,$9A,$96,$9A,$97,$9A,$98,$9A,$99,$FF
-	rev02even
-
-KnucklesAni_Roll2:	dc.b $FE,$9A,$96,$9A,$97,$9A,$98,$9A,$99,$FF
-	rev02even
-
-KnucklesAni_Push:	dc.b $FD,$CE,$CF,$D0,$D1,$FF,$FF,$FF,$FF,$FF
-	rev02even
-KnucklesAni_Wait:
-	dc.b   5,$56,$56,$56,$56,$56,$56,$56,$56,$56,$56,$56,$56
-	dc.b $56,$56,$56,$56,$56,$56,$56,$56,$56,$56,$56,$56,$56
-	dc.b $56,$56,$56,$56,$56,$56,$56,$56,$56,$56,$56,$56,$56
-	dc.b $56,$56,$56,$56,$56,$56,$56,$56,$56,$56,$56,$56,$D2
-	dc.b $D2,$D2,$D3,$D3,$D3,$D2,$D2,$D2,$D3,$D3,$D3,$D2,$D2
-	dc.b $D2,$D3,$D3,$D3,$D2,$D2,$D2,$D3,$D3,$D3,$D2,$D2,$D2
-	dc.b $D3,$D3,$D3,$D2,$D2,$D2,$D3,$D3,$D3,$D2,$D2,$D2,$D3
-	dc.b $D3,$D3,$D2,$D2,$D2,$D3,$D3,$D3,$D2,$D2,$D2,$D3,$D3
-	dc.b $D3,$D4,$D4,$D4,$D4,$D4,$D7,$D8,$D9,$DA,$DB,$D8,$D9
-	dc.b $DA,$DB,$D8,$D9,$DA,$DB,$D8,$D9,$DA,$DB,$D8,$D9,$DA
-	dc.b $DB,$D8,$D9,$DA,$DB,$D8,$D9,$DA,$DB,$D8,$D9,$DA,$DB
-	dc.b $DC,$DD,$DC,$DD,$DE,$DE,$D8,$D7,$FF
-	rev02even
-KnucklesAni_Balance:
-	dc.b   3,$9F,$9F,$A0,$A0,$A1,$A1,$A2,$A2,$A3,$A3,$A4,$A4
-	dc.b $A5,$A5,$A5,$A5,$A5,$A5,$A5,$A5,$A5,$A5,$A5,$A5,$A5
-	dc.b $A5,$A5,$A6,$A6,$A6,$A7,$A7,$A7,$A8,$A8,$A9,$A9,$AA
-	dc.b $AA,$FE,  6
-	rev02even
-KnucklesAni_LookUp:	dc.b   5,$D5,$D6,$FE,  1
-	rev02even
-KnucklesAni_Duck:	dc.b   5,$9B,$9C,$FE,  1
-	rev02even
-KnucklesAni_Spindash:	dc.b   0,$86,$87,$86,$88,$86,$89,$86,$8A,$86,$8B,$FF
-	rev02even
-KnucklesAni_Unused:
-	dc.b   9,$BA,$C5,$C6,$C6,$C6,$C6,$C6,$C6,$C7,$C7,$C7,$C7
-	dc.b $C7,$C7,$C7,$C7,$C7,$C7,$C7,$C7,$FD,  0
-	rev02even
-KnucklesAni_Pull:	dc.b  $F,$8F,$FF
-	rev02even
-KnucklesAni_Balance2:
-	dc.b   3,$A1,$A1,$A2,$A2,$A3,$A3,$A4,$A4,$A5,$A5,$A5,$A5
-	dc.b $A5,$A5,$A5,$A5,$A5,$A5,$A5,$A5,$A5,$A5,$A5,$A6,$A6
-	dc.b $A6,$A7,$A7,$A7,$A8,$A8,$A9,$A9,$AA,$AA,$FE
-	dc.b   6
-	rev02even
-KnucklesAni_Stop:	dc.b   3,$9D,$9E,$9F,$A0,$FD,	0
-	rev02even
-KnucklesAni_Float:	dc.b   7,$C0,$FF
-	rev02even
-KnucklesAni_Float2:	dc.b   5,$C0,$C1,$C2,$C3,$C4,$C5,$C6,$C7,$C8,$C9,$FF
-	rev02even
-KnucklesAni_Spring:	dc.b $2F,$8E,$FD,  0
-	rev02even
-KnucklesAni_Hang:	dc.b   1,$AE,$AF,$FF
-	rev02even
-KnucklesAni_Unused_0:	dc.b  $F,$43,$43,$43,$FE,  1
-	rev02even
-KnucklesAni_S3EndingPose:
-	dc.b   5,$B1,$B2,$B2,$B2,$B3,$B4,$FE,  1,  7,$B1,$B3,$B3
-	dc.b $B3,$B3,$B3,$B3,$B2,$B3,$B4,$B3,$FE,  4
-	rev02even
-KnucklesAni_WFZHang:	dc.b $13,$91,$FF
-	rev02even
-KnucklesAni_Bubble:	dc.b  $B,$B0,$B0,  3,  4,$FD,  0
-	rev02even
-KnucklesAni_DeathBW:	dc.b $20,$AC,$FF
-	rev02even
-KnucklesAni_Drown:	dc.b $20,$AD,$FF
-	rev02even
-KnucklesAni_Death:	dc.b $20,$AB,$FF
-	rev02even
-KnucklesAni_OilSlide:	dc.b   9,$8C,$FF
-	rev02even
-KnucklesAni_Hurt:	dc.b $40,$8D,$FF
-	rev02even
-KnucklesAni_OilSlide_0:	dc.b   9,$8C,$FF
-	rev02even
-KnucklesAni_Blank:	dc.b $77,  0,$FF
-	rev02even
-KnucklesAni_Unused_1:	dc.b $13,$D0,$D1,$FF
-	rev02even
-KnucklesAni_Unused_2:	dc.b   3,$CF,$C8,$C9,$CA,$CB,$FE,  4
-	rev02even
-KnucklesAni_Lying:	dc.b $13,$D2,$D3,$FF
-	rev02even
-KnucklesAni_LieDown:	dc.b  $F,$9C,$FD,  0
-	rev02even
-KnucklesAni_Gliding:	dc.b $1F,$C0,$FF
-	rev02even
-KnucklesAni_FallFromGlide:	dc.b   7,$CA,$CB,$FE,	 1
-	rev02even
-KnucklesAni_GetUp:	dc.b  $F,$CD,$FD,  0
-	rev02even
-KnucklesAni_HardFall:	dc.b  $F,$9C,$FD,  0
-	rev02even
-KnucklesAni_Badass:
-	dc.b   5,$D8,$D9,$DA,$DB,$D8,$D9,$DA,$DB,$D8,$D9,$DA,$DB
-	dc.b $D8,$D9,$DA,$DB,$D8,$D9,$DA,$DB,$D8,$D9,$DA,$DB,$D8
-	dc.b $D9,$DA,$DB,$D8,$D9,$DA,$DB,$DC,$DD,$DC,$DD,$DE,$DE
-	dc.b $FF
-	rev02even
-KnucklesAni_Transform:
-	dc.b   2,$EB,$EB,$EC,$ED,$EC,$ED,$EC,$ED,$EC,$ED,$EC,$ED
-	dc.b $FD,  0
-	even
-KnucklesAni_HangFromTails:
-	dc.b	$13, $91, $90, $90, $90, $90, $90, $90, $92, $92, $92, $92, $92, $92, $91, $91, $FF
-	even
-MapUnc_Knuckles:		include		"mappings/sprite/Knuckles.asm"
-				even
-MapRUnc_Knuckles:		include		"mappings/spriteDPLC/Knuckles.asm"
-				even
-ArtUnc_Knuckles:		BINCLUDE	"art/uncompressed/Knuckles' art.bin"
-    				even
-
-; ---------------------------------------------------------------------------
-; Subroutine to animate Sonic's sprites
-; See also: AnimateSprite
-; ---------------------------------------------------------------------------
-
-; ||||||||||||||| S U B R O U T I N E |||||||||||||||||||||||||||||||||||||||
-
-; loc_1B350:
-Knuckles_Animate:
-	lea	(KnucklesAniData).l,a1
-.notsuper:
-	moveq	#0,d0
-	move.b	anim(a0),d0
-	cmp.b	prev_anim(a0),d0	; has animation changed?
-	beq.s	KAnim_Do		; if not, branch
-	move.b	d0,prev_anim(a0)	; set previous animation
-	move.b	#0,anim_frame(a0)	; reset animation frame
-	move.b	#0,anim_frame_duration(a0)	; reset frame duration
-	bclr	#status.player.pushing,status(a0)
-; loc_1B384:
-KAnim_Do:
-	add.w	d0,d0
-	adda.w	(a1,d0.w),a1	; calculate address of appropriate animation script
-	move.b	(a1),d0
-	bmi.s	KAnim_WalkRun	; if animation is walk/run/roll/jump, branch
-	move.b	status(a0),d1
-	andi.b	#1<<status.player.x_flip,d1
-	andi.b	#~(1<<render_flags.x_flip|1<<render_flags.y_flip),render_flags(a0)
-	or.b	d1,render_flags(a0)
-	subq.b	#1,anim_frame_duration(a0)	; subtract 1 from frame duration
-	bpl.s	KAnim_Delay			; if time remains, branch
-	move.b	d0,anim_frame_duration(a0)	; load frame duration
-; loc_1B3AA:
-KAnim_Do2:
-	moveq	#0,d1
-	move.b	anim_frame(a0),d1	; load current frame number
-	move.b	1(a1,d1.w),d0		; read sprite number from script
-	cmpi.b	#$FC,d0
-	bhs.s	KAnim_End_FF		; if animation is complete, branch
-; loc_1B3BA:
-KAnim_Next:
-	move.b	d0,mapping_frame(a0)	; load sprite number
-	addq.b	#1,anim_frame(a0)	; go to next frame
-; return_1B3C2:
-KAnim_Delay:
-	rts
-; ===========================================================================
-; loc_1B3C4:
-KAnim_End_FF:
-	addq.b	#1,d0		; is the end flag = $FF?
-	bne.s	KAnim_End_FE	; if not, branch
-	move.b	#0,anim_frame(a0)	; restart the animation
-	move.b	1(a1),d0	; read sprite number
-	bra.s	KAnim_Next
-; ===========================================================================
-; loc_1B3D4:
-KAnim_End_FE:
-	addq.b	#1,d0		; is the end flag = $FE?
-	bne.s	KAnim_End_FD	; if not, branch
-	move.b	2(a1,d1.w),d0	; read the next byte in the script
-	sub.b	d0,anim_frame(a0)	; jump back d0 bytes in the script
-	sub.b	d0,d1
-	move.b	1(a1,d1.w),d0	; read sprite number
-	bra.s	KAnim_Next
-; ===========================================================================
-; loc_1B3E8:
-KAnim_End_FD:
-	addq.b	#1,d0			; is the end flag = $FD?
-	bne.s	KAnim_End		; if not, branch
-	move.b	2(a1,d1.w),anim(a0)	; read next byte, run that animation
-; return_1B3F2:
-KAnim_End:
-	rts
-; ===========================================================================
-; loc_1B3F4:
-KAnim_WalkRun:
-	addq.b	#1,d0		; is the start flag = $FF?
-	bne.w	KAnim_Roll	; if not, branch
-	moveq	#0,d0		; is animation walking/running?
-	move.b	flip_angle(a0),d0	; if not, branch
-	bne.w	KAnim_Tumble
-	moveq	#0,d1
-	move.b	angle(a0),d0	; get Sonic's angle
-	bmi.s	+
-	beq.s	+
-	subq.b	#1,d0
-+
-	move.b	status(a0),d2
-	andi.b	#1<<status.player.x_flip,d2	; is Sonic mirrored horizontally?
-	bne.s	+				; if yes, branch
-	not.b	d0				; reverse angle
-+
-	addi.b	#$10,d0		; add $10 to angle
-	bpl.s	+		; if angle is $0-$7F, branch
-	moveq	#1<<render_flags.x_flip|1<<render_flags.y_flip,d1
-+
-	andi.b	#~(1<<render_flags.x_flip|1<<render_flags.y_flip),render_flags(a0)
-	eor.b	d1,d2
-	or.b	d2,render_flags(a0)
-	btst	#status.player.pushing,status(a0)
-	bne.w	KAnim_Push
-	lsr.b	#4,d0		; divide angle by 16
-	andi.b	#6,d0		; angle must be 0, 2, 4 or 6
-	mvabs.w	inertia(a0),d2	; get Sonic's "speed" for animation purposes
-	_btst	#status_secondary.sliding,status_secondary(a0)
-	_beq.w	+
-	add.w	d2,d2
-+
-	lea	(KnucklesAni_Run).l,a1	; use running animation
-	cmpi.w	#$600,d2		; is Sonic at running speed?
-	bhs.s	+			; use running animation
-	lea	(KnucklesAni_Walk).l,a1	; if yes, branch
-	add.b	d0,d0
-+
-	add.b	d0,d0
-	move.b	d0,d3
-	moveq	#0,d1
-	move.b	anim_frame(a0),d1
-	move.b	1(a1,d1.w),d0
-	cmpi.b	#-1,d0
-	bne.s	+
-	move.b	#0,anim_frame(a0)
-	move.b	1(a1),d0
-+
-	move.b	d0,mapping_frame(a0)
-	add.b	d3,mapping_frame(a0)
-	subq.b	#1,anim_frame_duration(a0)
-	bpl.s	return_1B4ACK
-	neg.w	d2
-	addi.w	#$800,d2
-	bpl.s	+
-	moveq	#0,d2
-+
-	lsr.w	#8,d2
-	move.b	d2,anim_frame_duration(a0)	; modify frame duration
-	addq.b	#1,anim_frame(a0)		; modify frame number
-
-return_1B4ACK:
-	rts
-; ===========================================================================
-; loc_1B520:
-KAnim_Tumble:
-	move.b	flip_angle(a0),d0
-	moveq	#0,d1
-	move.b	status(a0),d2
-	andi.b	#1<<status.player.x_flip,d2
-	bne.s	KAnim_Tumble_Left
-
-	andi.b	#~(1<<render_flags.x_flip|1<<render_flags.y_flip),render_flags(a0)
-	addi.b	#$B,d0
-	divu.w	#$16,d0
-	addi.b	#$31,d0
-	move.b	d0,mapping_frame(a0)
-	move.b	#0,anim_frame_duration(a0)
-	rts
-; ===========================================================================
-; loc_1B54E:
-KAnim_Tumble_Left:
-	andi.b	#~(1<<render_flags.x_flip|1<<render_flags.y_flip),render_flags(a0)
-	tst.b	flip_turned(a0)
-	beq.s	loc_1B566K
-	ori.b	#1<<render_flags.x_flip,render_flags(a0)
-	addi.b	#$B,d0
-	bra.s	loc_1B572K
-; ===========================================================================
-
-loc_1B566K:
-	ori.b	#1<<render_flags.x_flip|1<<render_flags.y_flip,render_flags(a0)
-	neg.b	d0
-	addi.b	#$8F,d0
-
-loc_1B572K:
-	divu.w	#$16,d0
-	addi.b	#$31,d0
-	move.b	d0,mapping_frame(a0)
-	move.b	#0,anim_frame_duration(a0)
-	rts
-; ===========================================================================
-; loc_1B586:
-KAnim_Roll:
-	subq.b	#1,anim_frame_duration(a0)	; subtract 1 from frame duration
-	bpl.w	KAnim_Delay			; if time remains, branch
-	addq.b	#1,d0		; is the start flag = $FE?
-	bne.s	KAnim_Push	; if not, branch
-	mvabs.w	inertia(a0),d2
-	lea	(KnucklesAni_Roll2).l,a1
-	cmpi.w	#$600,d2
-	bhs.s	+
-	lea	(KnucklesAni_Roll).l,a1
-+
-	neg.w	d2
-	addi.w	#$400,d2
-	bpl.s	+
-	moveq	#0,d2
-+
-	lsr.w	#8,d2
-	move.b	d2,anim_frame_duration(a0)
-	move.b	status(a0),d1
-	andi.b	#1<<status.player.x_flip,d1
-	andi.b	#~(1<<render_flags.x_flip|1<<render_flags.y_flip),render_flags(a0)
-	or.b	d1,render_flags(a0)
-	bra.w	KAnim_Do2
-; ===========================================================================
-
-KAnim_Push:
-	subq.b	#1,anim_frame_duration(a0)	; subtract 1 from frame duration
-	bpl.w	KAnim_Delay			; if time remains, branch
-	move.w	inertia(a0),d2
-	bmi.s	+
-	neg.w	d2
-+
-	addi.w	#$800,d2
-	bpl.s	+
-	moveq	#0,d2
-+
-	lsr.w	#8,d2	;kis2 faster push animation
-	move.b	d2,anim_frame_duration(a0)
-	lea	(KnucklesAni_Push).l,a1
-	move.b	status(a0),d1
-	andi.b	#1<<status.player.x_flip,d1
-	andi.b	#~(1<<render_flags.x_flip|1<<render_flags.y_flip),render_flags(a0)
-	or.b	d1,render_flags(a0)
-	bra.w	KAnim_Do2
-; ===========================================================================
-	even
-
-Knuckles_BeginGlide:
-	bclr	#2,status(a0)
-	move.b	#10,y_radius(a0)
-	move.b	#10,x_radius(a0)
-	bclr	#4,status(a0)
-	move.b	#1,double_jump_flag(a0)
-	addi.w	#$200,y_vel(a0)
-	bpl.s	loc_31659E
-	move.w	#0,y_vel(a0)
-
-loc_31659E:
-	moveq	#0,d1
-	move.w	#$400,d0
-	move.w	d0,inertia(a0)
-	btst	#0,status(a0)
-	beq.s	loc_3165B4
-	neg.w	d0
-	moveq	#-$80,d1
-
-loc_3165B4:
-	move.w	d0,x_vel(a0)
-	move.b	d1,double_jump_property(a0)
-	move.w	#0,angle(a0)
-	move.b	#0,(Gliding_collision_flags).w
-	bset	#status.player.in_air,(Gliding_collision_flags).w
-	bsr.w	Knuckles_DoGlidingAnimation
-
-return_3165D2:
-	rts
-
-Obj01_MdAir_Gliding:
-	bsr.w	Knuckles_GlideSpeedControl
-	jsr	Sonic_LevelBound
-	jsr	(ObjectMove).l
-	bsr.w	Knuckles_GlideControl
-
-return_3156B8:
-	rts
-
-
-; =============== S U B	R O U T	I N E =======================================
-
-
-Knuckles_GlideControl:
-	move.b	double_jump_flag(a0),d0
-	beq.s	return_3156B8
-	cmpi.b	#2,d0
-	beq.w	Knuckles_FallingFromGlide
-	cmpi.b	#3,d0
-	beq.w	Knuckles_Sliding
-	cmpi.b	#4,d0
-	beq.w	Knuckles_Climbing_Wall
-	cmpi.b	#5,d0
-	beq.w	Knuckles_Climbing_Onto_Ledge
-
-;Knuckles_NormalGlide:
-	; These two lines are not here in S3K.
-	move.b	#10,y_radius(a0)
-	move.b	#10,x_radius(a0)
-
-	; This function updates 'Gliding_collision_flags'.
-	bsr.w	Knuckles_DoLevelCollision2
-
-	btst	#status.player.pushing,(Gliding_collision_flags).w
-	bne.w	Knuckles_BeginClimb
-
-	; These two lines are not here in S3K.
-	move.b	#19,y_radius(a0)
-	move.b	#9,x_radius(a0)
-
-	btst	#status.player.in_air,(Gliding_collision_flags).w
-	beq.s	Knuckles_BeginSlide
-
-	move.b	(Ctrl_1_Held_Logical).w,d0
-	andi.b	#button_A_mask|button_B_mask|button_C_mask,d0
-	bne.s	.continueGliding
-
-	; The player has let go of the jump button, so exit the gliding state
-	; and enter the falling state.
-	move.b	#2,double_jump_flag(a0)
-	move.b	#AniIDKnuxAni_FallAfterGlide,anim(a0)
-	bclr	#status.player.x_flip,status(a0)
-	tst.w	x_vel(a0)
-	bpl.s	+
-	bset	#status.player.x_flip,status(a0)
-+
-	; Divide Knuckles' X velocity by 4.
-	asr.w	x_vel(a0)
-	asr.w	x_vel(a0)
-
-	move.b	#19,y_radius(a0)
-	move.b	#9,x_radius(a0)
-
-	rts
-; ---------------------------------------------------------------------------
-
-.continueGliding:
-	bra.w	Knuckles_DoGlidingAnimation
-; ---------------------------------------------------------------------------
-
-Knuckles_BeginSlide:
-	bclr	#status.player.x_flip,status(a0)
-	tst.w	x_vel(a0)
-	bpl.s	+
-	bset	#status.player.x_flip,status(a0)
-+
-	move.b	angle(a0),d0
-	addi.b	#$20,d0
-	andi.b	#$C0,d0
-	beq.s	loc_315780
-
-	move.w	inertia(a0),x_vel(a0)
-	move.w	#0,y_vel(a0)
-
-	jmp	Sonic_ResetOnFloor_Part2
-; ---------------------------------------------------------------------------
-
-loc_315780:
-	move.b	#3,double_jump_flag(a0)
-	move.b	#$CC,mapping_frame(a0)
-	move.b	#$7F,anim_frame_duration(a0)
-	move.b	#0,anim_frame(a0)
-
-	; The drowning countdown uses the dust clouds' VRAM, so don't create
-	; dust if Knuckles is drowning.
-	cmpi.b	#12,air_left(a0)
-	blo.s	+
-	; Create dust clouds.
-	move.b	#6,(Sonic_Dust+routine).w
-	move.b	#$15,(Sonic_Dust+mapping_frame).w
-+
-	rts
-; ---------------------------------------------------------------------------
-
-Knuckles_BeginClimb:
-	tst.b	(Disable_wall_grab).w
-	bmi.w	.fail
-
-	move.b	lrb_solid_bit(a0),d5
-	move.b	double_jump_property(a0),d0
-	addi.b	#$40,d0
-	bpl.s	.right
-
-;.left:
-	bset	#status.player.x_flip,status(a0)
-
-	jsr	CheckLeftCeilingDist
-	or.w	d0,d1
-	bne.s	.checkFloorLeft
-
-	addq.w	#1,x_pos(a0)
-	bra.s	.success
-
-.right:
-	bclr	#status.player.x_flip,status(a0)
-
-	jsr	CheckRightCeilingDist
-	or.w	d0,d1
-	bne.w	.checkFloorRight
-; loc_3157E8:
-.success:
-	; These two lines aren't here in S3K.
-	move.b	#19,y_radius(a0)
-	move.b	#9,x_radius(a0)
-
-	; This sound does not exist in Sonic 2, so the code to play it was
-	; removed.
-	;moveq	#signextendB(sfx_Grab),d0
-
-	; If Hyper Knuckles glides into a wall at a high-enough
-	; speed, then make the screen shake and harm all enemies
-	; on-screen.
-	; This code is leftover and useless in KiS2.
-	tst.b	(Super_Sonic_flag).w
-	beq.s	.noQuake
-
-	cmpi.w	#$480,inertia(a0)
-	blo.s	.noQuake
-
-	nop
-	; This is the code that replaced the above 'nop' in S3K.
-	;move.w	#$14,(Glide_screen_shake).w
-	;bsr.w	HyperAttackTouchResponse
-	;moveq	#signextendB(sfx_Thump),d0
-
-.noQuake:
-	;jsr	(PlaySound).l
-	move.w	#0,inertia(a0)
-	move.w	#0,x_vel(a0)
-	move.w	#0,y_vel(a0)
-	move.b	#4,double_jump_flag(a0)
-	move.b	#$B7,mapping_frame(a0)
-	move.b	#$7F,anim_frame_duration(a0)
-	move.b	#0,anim_frame(a0)
-	move.b	#3,double_jump_property(a0)
-	; 'x_sub' holds the X coordinate that Knuckles was at when he first
-	; latched onto the wall.
-	move.w	x_pos(a0),x_sub(a0)
-	rts
-; ---------------------------------------------------------------------------
-
-.checkFloorLeft:
-	; This adds the Y radius to the X coordinate...
-	; This appears to be a bug, but, luckily, the X and Y radius are both
-	; 10, so this is harmless.
-	move.w	x_pos(a0),d3
-	move.b	y_radius(a0),d0
-	ext.w	d0
-	sub.w	d0,d3
-	subq.w	#1,d3
-; loc_31584A:
-.checkFloorCommon:
-	move.w	y_pos(a0),d2
-	subi.w	#11,d2
-	jsr	ChkFloorEdge_Part3
-
-	tst.w	d1
-	bmi.s	.fail
-	cmpi.w	#12,d1
-	bhs.s	.fail
-	add.w	d1,y_pos(a0)
-	bra.w	.success
-; ---------------------------------------------------------------------------
-; loc_31586A:
-.checkFloorRight:
-	; This adds the Y radius to the X coordinate...
-	; This appears to be a bug, but, luckily, the X and Y radius are both
-	; 10, so this is harmless.
-	move.w	x_pos(a0),d3
-	move.b	y_radius(a0),d0
-	ext.w	d0
-	add.w	d0,d3
-	addq.w	#1,d3
-	bra.s	.checkFloorCommon
-; ---------------------------------------------------------------------------
-; loc_31587A:
-.fail:
-	move.b	#2,double_jump_flag(a0)
-	move.b	#AniIDKnuxAni_FallAfterGlide,anim(a0)
-	move.b	#19,y_radius(a0)
-	move.b	#9,x_radius(a0)
-	bset	#status.player.in_air,(Gliding_collision_flags).w
-	rts
-; ---------------------------------------------------------------------------
-
-Knuckles_FallingFromGlide:
-	jsr	Sonic_ChgJumpDir
-
-	; Apply gravity.
-	addi.w	#$38,y_vel(a0)
-
-	; Fall slower when underwater.
-	btst	#status.player.underwater,status(a0)
-	beq.s	+
-	subi.w	#$28,y_vel(a0)
-+
-	; This function updates 'Gliding_collision_flags'.
-	bsr.w	Knuckles_DoLevelCollision2
-
-	btst	#status.player.in_air,(Gliding_collision_flags).w
-	bne.s	.return
-
-	; Knuckles has touched the ground.
-	move.w	#0,inertia(a0)
-	move.w	#0,x_vel(a0)
-	move.w	#0,y_vel(a0)
-
-	move.b	y_radius(a0),d0
-	subi.b	#19,d0
-	ext.w	d0
-	add.w	d0,y_pos(a0)
-
-	; This sound does not exist in Sonic 2, so the code to play it was
-	; removed.
-	;moveq	#signextendB(sfx_GlideLand),d0
-	;jsr	(PlaySound).l
-
-	move.b	angle(a0),d0
-	addi.b	#$20,d0
-	andi.b	#$C0,d0
-	beq.s	+
-	jmp	Sonic_ResetOnFloor_Part2
-+
-	jsr	Sonic_ResetOnFloor_Part2
-	move.w	#$F,move_lock(a0)
-	move.b	#AniIDKnuxAni_LandAfterGlide,anim(a0)
-; return_315900:
-.return:
-	rts
-; ---------------------------------------------------------------------------
-
-Knuckles_Sliding:
-	move.b	(Ctrl_1_Held_Logical).w,d0
-	andi.b	#button_A_mask|button_B_mask|button_C_mask,d0
-	beq.s	.getUp
-
-	tst.w	x_vel(a0)
-	bpl.s	.goingRight
-
-;.goingLeft:
-	addi.w	#$20,x_vel(a0)
-	bmi.s	.continueSliding2
-
-	bra.s	.getUp
-; ---------------------------------------------------------------------------
-; loc_31591C:
-.continueSliding2:
-	bra.s	.continueSliding
-; ---------------------------------------------------------------------------
-; loc_31591E:
-.goingRight:
-	subi.w	#$20,x_vel(a0)
-	bpl.s	.continueSliding
-; loc_315926:
-.getUp:
-	move.w	#0,inertia(a0)
-	move.w	#0,x_vel(a0)
-	move.w	#0,y_vel(a0)
-
-	move.b	y_radius(a0),d0
-	subi.b	#19,d0
-	ext.w	d0
-	add.w	d0,y_pos(a0)
-
-	jsr	Sonic_ResetOnFloor_Part2
-
-	move.w	#$F,move_lock(a0)
-	move.b	#AniIDKnuxAni_ClimbLedge,anim(a0)
-
-	rts
-; ---------------------------------------------------------------------------
-; loc_315958:
-.continueSliding:
-	; These two lines aren't here in S3K.
-	move.b	#10,y_radius(a0)
-	move.b	#10,x_radius(a0)
-
-	bsr.w	Knuckles_DoLevelCollision2
-
-	; Get distance from floor in 'd1', and angle of floor in 'd3'.
-	jsr	Sonic_CheckFloor
-
-	; If the distance from the floor is suddenly really high, then
-	; Knuckles must have slid off a ledge, so make him enter his falling
-	; state.
-	cmpi.w	#14,d1
-	bge.s	.fall
-
-	add.w	d1,y_pos(a0)
-	move.b	d3,angle(a0)
-
-	move.b	#19,y_radius(a0)
-	move.b	#9,x_radius(a0)
-
-	; This sound does not exist in Sonic 2, so the code to play it was
-	; removed.
-	; Play the sliding sound every 8 frames.
-;	move.b	(Vint_runcount+3).w,d0
-;	andi.b	#7,d0
-;	bne.s	+
-
-;	moveq	#signextendB(sfx_GroundSlide),d0
-;	jsr	(PlaySound).l
-;+
-	rts
-; ---------------------------------------------------------------------------
-; loc_315988:
-.fall:
-	move.b	#2,double_jump_flag(a0)
-	move.b	#AniIDKnuxAni_FallAfterGlide,anim(a0)
-
-	move.b	#19,y_radius(a0)
-	move.b	#9,x_radius(a0)
-
-	bset	#status.player.in_air,(Gliding_collision_flags).w
-	rts
-; ---------------------------------------------------------------------------
-
-Knuckles_Climbing_Wall:
-	tst.b	(Disable_wall_grab).w
-	bmi.w	Knuckles_LetGoOfWall
-
-	; If Knuckles' X coordinate is no longer the same as when he first
-	; latched onto the wall, then detach him from the wall. This is
-	; probably intended to detach Knuckles from the wall if something
-	; physically pushes him away from it.
-	move.w	x_pos(a0),d0
-	cmp.w	x_sub(a0),d0
-	bne.w	Knuckles_LetGoOfWall
-
-	; If an object is now carrying Knuckles, then detach him from the
-	; wall.
-	btst	#status.player.on_object,status(a0)
-	bne.w	Knuckles_LetGoOfWall
-
-	move.w	#0,inertia(a0)
-	move.w	#0,x_vel(a0)
-	move.w	#0,y_vel(a0)
-
-	move.l	#Primary_Collision,(Collision_addr).w
-	cmpi.b	#$D,lrb_solid_bit(a0)
-	beq.s	+
-	move.l	#Secondary_Collision,(Collision_addr).w
-+
-	move.b	lrb_solid_bit(a0),d5
-
-	; These two lines aren't in S3K.
-	move.b	#10,y_radius(a0)
-	move.b	#10,x_radius(a0)
-
-	moveq	#0,d1	; Climbing animation delta: make the animation pause.
-
-	btst	#button_up,(Ctrl_1_Held_Logical).w
-	beq.w	.notClimbingUp
-
-;.climbingUp:
-	; Get Knuckles' distance from the wall in 'd1'.
-	move.w	y_pos(a0),d2
-	subi.w	#11,d2
-	bsr.w	GetDistanceFromWall
-
-	; If the wall is far away from Knuckles, then we must have reached a
-	; ledge, so make Knuckles climb up onto it.
-	cmpi.w	#4,d1
-	bge.w	Knuckles_ClimbUp
-
-	; If Knuckles has encountered a small dip in the wall, then make him
-	; stop.
-	tst.w	d1
-	bne.w	.notMoving
-
-	; Get Knuckles' distance from the ceiling in 'd1'.
-	move.b	lrb_solid_bit(a0),d5
-	move.w	y_pos(a0),d2
-	subq.w	#8,d2
-	move.w	x_pos(a0),d3
-	jsr	CheckCeilingDist_WithRadius
-
-	; Check if Knuckles has room above him.
-	tst.w	d1
-	bpl.s	.moveUp
-
-	; Knuckles is bumping into the ceiling, so push him out.
-	sub.w	d1,y_pos(a0)
-
-	moveq	#1,d1	; Climbing animation delta: make the animation play forwards.
-	bra.w	.finishMoving
-; ---------------------------------------------------------------------------
-; loc_315A46:
-.moveUp:
-	subq.w	#1,y_pos(a0)
-
-	; Super Knuckles and Hyper Knuckles climb walls faster.
-	tst.b	(Super_Sonic_flag).w
-	beq.s	+
-	subq.w	#1,y_pos(a0)
-+
-	moveq	#1,d1	; Climbing animation delta: make the animation play forwards.
-
-	; Don't let Knuckles climb through the level's upper boundary.
-	move.w	(Camera_Min_Y_pos).w,d0
-
-	; If the level wraps vertically, then don't bother with any of this.
-	cmpi.w	#-$100,d0
-	beq.w	.finishMoving
-
-	; Check if Knuckles is over the level's top boundary.
-	addi.w	#16,d0
-	cmp.w	y_pos(a0),d0
-	ble.w	.finishMoving
-
-	; Knuckles is climbing over the level's top boundary: push him back
-	; down.
-	move.w	d0,y_pos(a0)
-	bra.w	.finishMoving
-; ---------------------------------------------------------------------------
-; loc_315A76:
-.notClimbingUp:
-	btst	#button_down,(Ctrl_1_Held_Logical).w
-	beq.w	.finishMoving
-
-;.climbingDown:
-	; ...I'm not sure what this code is for.
-	cmpi.b	#$BD,mapping_frame(a0)
-	bne.s	+
-	move.b	#$B7,mapping_frame(a0)
-	addq.w	#3,y_pos(a0)
-	subq.w	#3,x_pos(a0)
-	btst	#status.player.x_flip,status(a0)
-	beq.s	+
-	addq.w	#3*2,x_pos(a0)
-+
-	; Get Knuckles' distance from the wall in 'd1'.
-	move.w	y_pos(a0),d2
-	addi.w	#11,d2
-	bsr.w	GetDistanceFromWall
-
-	; If Knuckles is no longer against the wall (he has climbed off the
-	; bottom of it) then make him let go.
-	tst.w	d1
-	bne.w	Knuckles_LetGoOfWall
-
-	; Get Knuckles' distance from the floor in 'd1'.
-	move.b	top_solid_bit(a0),d5
-	move.w	y_pos(a0),d2
-	addi.w	#9,d2
-	move.w	x_pos(a0),d3
-	jsr	CheckFloorDist_WithRadius
-
-	; Check if Knuckles has room below him.
-	tst.w	d1
-	bpl.s	.moveDown
-
-	; Knuckles has reached the floor.
-	add.w	d1,y_pos(a0)
-	move.b	(Primary_Angle).w,angle(a0)
-
-	move.w	#0,inertia(a0)
-	move.w	#0,x_vel(a0)
-	move.w	#0,y_vel(a0)
-
-	jsr	Sonic_ResetOnFloor_Part2
-
-	move.b	#AniIDSonAni_Wait,anim(a0)
-
-	rts
-; ---------------------------------------------------------------------------
-; loc_315AF4:
-.moveDown:
-	addq.w	#1,y_pos(a0)
-
-	; Super Knuckles and Hyper Knuckles climb walls faster.
-	tst.b	(Super_Sonic_flag).w
-	beq.s	+
-	addq.w	#1,y_pos(a0)
-+
-	moveq	#-1,d1	; Climbing animation delta: make the animation play backwards.
-
-; loc_315B04:
-.finishMoving:
-	; This block of code is in S3K, but not KiS2:
-    if 0
-	; This code detaches Knuckles from the wall if there is ground
-	; directly below him. Note that this code specifically does not run
-	; if the player is holding up or down: this is because similar code
-	; already runs if either of those buttons are being held. Presumably,
-	; this check was added so that Knuckles would properly detach from
-	; the wall if a rising floor (think Marble Garden Zone Act 2) came up
-	; from under him. With that said, KiS2 lacks this logic, and yet
-	; Knuckles seems to detach from the wall in Hill Top Zone's rising
-	; wall section just fine, so I'm not sure whether this code was ever
-	; actually needed in the first place.
-	move.b	(Ctrl_1_Held_Logical).w,d0
-	andi.b	#button_up_mask|button_down_mask,d0
-	bne.s	.isMovingUpOrDown
-
-	; Get Knuckles' distance from the floor in 'd1'.
-	move.b	top_solid_bit(a0),d5
-	move.w	y_pos(a0),d2
-	addi.w	#9,d2
-	move.w	x_pos(a0),d3
-	jsr	CheckFloorDist_WithRadius
-
-	; Check if Knuckles has room below him.
-	tst.w	d1
-	bmi.w	.reachedFloor
-
-	; Bug! 'd1' has been overwritten by 'CheckFloorDist_WithRadius', but
-	; the code after this needs it for updating Knuckles' animation. This
-	; bug is the reason why Knuckles resets to his first climbing frame
-	; when the player is not holding up or down.
-    endif
-
-.isMovingUpOrDown:
-	; If Knuckles has not moved, skip this.
-	tst.w	d1
-	beq.s	.notMoving
-
-	; Only animate every 4 frames.
-	subq.b	#1,double_jump_property(a0)
-	bpl.s	.notMoving
-	move.b	#3,double_jump_property(a0)
-
-	; Add delta to animation frame.
-	add.b	mapping_frame(a0),d1
-
-	; Make the animation loop.
-	cmpi.b	#$B7,d1
-	bhs.s	+
-	move.b	#$BC,d1
-+
-	cmpi.b	#$BC,d1
-	bls.s	+
-	move.b	#$B7,d1
-+
-	; Apply the frame.
-	move.b	d1,mapping_frame(a0)
-; loc_315B30:
-.notMoving:
-	move.b	#$20,anim_frame_duration(a0)
-	move.b	#0,anim_frame(a0)
-
-	; These two lines aren't in S3K.
-	move.b	#19,y_radius(a0)
-	move.b	#9,x_radius(a0)
-
-	move.w	(Ctrl_1_Held_Logical).w,d0
-	andi.w	#button_A_mask|button_B_mask|button_C_mask,d0
-	beq.s	.hasNotJumped
-
-	; Knuckles has jumped off the wall.
-	move.w	#-$380,y_vel(a0)
-	move.w	#$400,x_vel(a0)
-
-	bchg	#status.player.x_flip,status(a0)
-	bne.s	+
-	neg.w	x_vel(a0)
-+
-	bset	#status.player.in_air,status(a0)
-	move.b	#1,jumping(a0)
-
-	move.b	#14,y_radius(a0)
-	move.b	#7,x_radius(a0)
-
-	move.b	#AniIDSonAni_Roll,anim(a0)
-	bset	#status.player.rolling,status(a0)
-	move.b	#0,double_jump_flag(a0)
-; return_315B94:
-.hasNotJumped:
-	rts
-; ---------------------------------------------------------------------------
-
-Knuckles_ClimbUp:
-	move.b	#5,double_jump_flag(a0)		  ; Climb up to	the floor above	you
-
-	cmpi.b	#$BD,mapping_frame(a0)
-	beq.s	+
-
-	move.b	#0,double_jump_property(a0)
-	bsr.s	Knuckles_DoLedgeClimbingAnimation
-+
-	rts
-; ---------------------------------------------------------------------------
-; loc_315BAE:
-Knuckles_LetGoOfWall:
-	move.b	#2,double_jump_flag(a0)
-
-	move.w	#(AniIDKnuxAni_FallAfterGlide<<8)|AniIDKnuxAni_FallAfterGlide,anim(a0)
-	move.b	#$CB,mapping_frame(a0)
-	move.b	#7,anim_frame_duration(a0)
-	move.b	#1,anim_frame(a0)
-
-	move.b	#19,y_radius(a0)
-	move.b	#9,x_radius(a0)
-
-	rts
-; End of function Knuckles_GlideControl
-
-
-; =============== S U B	R O U T	I N E =======================================
-
-; sub_315BDA:
-Knuckles_DoLedgeClimbingAnimation:
-	moveq	#0,d0
-	move.b	double_jump_property(a0),d0
-	lea	.frames(pc,d0.w),a1
-
-	move.b	(a1)+,mapping_frame(a0)
-
-	move.b	(a1)+,d0
-	ext.w	d0
-	btst	#status.player.x_flip,status(a0)
-	beq.s	+
-	neg.w	d0
-+
-	add.w	d0,x_pos(a0)
-
-	move.b	(a1)+,d1
-	ext.w	d1
-	add.w	d1,y_pos(a0)
-
-	move.b	(a1)+,anim_frame_duration(a0)
-
-	addq.b	#4,double_jump_property(a0)
-	move.b	#0,anim_frame(a0)
-	rts
-; End of function Knuckles_DoLedgeClimbingAnimation
-
-; ---------------------------------------------------------------------------
-; Strangely, the last frame uses frame $D2. It will never be seen, however,
-; because it is immediately overwritten by Knuckles' waiting animation.
-
-; word_315C12:
-.frames:
-	; mapping_frame, x_pos, y_pos, anim_frame_timer
-	dc.b $BD,   3,  -3,   6
-	dc.b $BE,   8, -10,   6
-	dc.b $BF,  -8, -12,   6
-	dc.b $D2,   8,  -5,   6
-.framesEnd:
-
-; =============== S U B	R O U T	I N E =======================================
-
-; sub_315C22:
-GetDistanceFromWall:
-	move.b	lrb_solid_bit(a0),d5
-	btst	#status.player.x_flip,status(a0)
-	bne.s	.facingLeft
-
-;.facingRight:
-	move.w	x_pos(a0),d3
-	jmp	CheckRightWallDist_WithRadius
-; ---------------------------------------------------------------------------
-; loc_315C36:
-.facingLeft:
-	move.w	x_pos(a0),d3
-	subq.w	#1,d3
-	jmp	CheckLeftWallDist_WithRadius
-; End of function GetDistanceFromWall
-
-; ---------------------------------------------------------------------------
-; START	OF FUNCTION CHUNK FOR Knuckles_GlideControl
-; Knuckles_Climbing_Up:
-Knuckles_Climbing_Onto_Ledge:
-	tst.b	anim_frame_duration(a0)
-	bne.s	return_315C7A
-
-	bsr.w	Knuckles_DoLedgeClimbingAnimation
-
-	; Have we reached the end of the ledge-climbing animation?
-	cmpi.b	#Knuckles_DoLedgeClimbingAnimation.framesEnd-Knuckles_DoLedgeClimbingAnimation.frames,double_jump_property(a0)
-	bne.s	return_315C7A
-
-	; Yes.
-	move.w	#0,inertia(a0)
-	move.w	#0,x_vel(a0)
-	move.w	#0,y_vel(a0)
-
-	btst	#status.player.x_flip,status(a0)
-	beq.s	+
-	subq.w	#1,x_pos(a0)
-+
-	jsr	Sonic_ResetOnFloor_Part2
-	move.b	#AniIDSonAni_Wait,anim(a0)
-
-return_315C7A:
-	rts
-; END OF FUNCTION CHUNK	FOR Knuckles_GlideControl
-
-; =============== S U B	R O U T	I N E =======================================
-
-; sub_315C7C:
-Knuckles_DoGlidingAnimation:
-	move.b	#$20,anim_frame_duration(a0)
-	move.b	#0,anim_frame(a0)
-	move.w	#(AniIDKnuxAni_Glide<<8)|AniIDKnuxAni_Glide,anim(a0)
-	bclr	#status.player.pushing,status(a0)
-	bclr	#status.player.x_flip,status(a0)
-
-	; Update Knuckles' frame, depending on where he's facing.
-	moveq	#0,d0
-	move.b	double_jump_property(a0),d0
-	addi.b	#$10,d0
-	lsr.w	#5,d0
-	move.b	.frames(pc,d0.w),d1
-	move.b	d1,mapping_frame(a0)
-	cmpi.b	#$C4,d1
-	bne.s	+
-	bset	#status.player.x_flip,status(a0)
-	move.b	#$C0,mapping_frame(a0)
-+
-	rts
-; End of function Knuckles_DoGlidingAnimation
-
-; ---------------------------------------------------------------------------
-; byte_315CC2:
-.frames:	dc.b $C0, $C1, $C2, $C3, $C4, $C3, $C2, $C1
-
-; =============== S U B	R O U T	I N E =======================================
-
-
-Knuckles_GlideSpeedControl:
-	cmpi.b	#1,double_jump_flag(a0)
-	bne.w	.doNotKillspeed
-
-	move.w	inertia(a0),d0
-	cmpi.w	#$400,d0
-	bhs.s	.mediumSpeed
-
-;.lowSpeed:
-	; Increase Knuckles' speed.
-	addq.w	#8,d0
-	bra.s	.applySpeed
-; ---------------------------------------------------------------------------
-; loc_315CE2:
-.mediumSpeed:
-	; If Knuckles is at his speed limit, then don't increase his speed.
-	cmpi.w	#$1800,d0
-	bhs.s	.applySpeed
-
-	; If Knuckles is turning, then don't increase his speed either.
-	move.b	double_jump_property(a0),d1
-	andi.b	#$7F,d1
-	bne.s	.applySpeed
-
-	; Increase Knuckles' speed.
-	addq.w	#4,d0
-
-	; Super Knuckles and Hyper Knuckles glide faster.
-	tst.b	(Super_Sonic_flag).w
-	beq.s	.applySpeed
-	addq.w	#8,d0
-; loc_315CFC:
-.applySpeed:
-	move.w	d0,inertia(a0)
-
-	move.b	double_jump_property(a0),d0
-	btst	#button_left,(Ctrl_1_Held_Logical).w
-	beq.s	.notHoldingLeft
-
-;.holdingLeft:
-	; Playing is holding left.
-	cmpi.b	#$80,d0
-	beq.s	.notHoldingLeft
-	tst.b	d0
-	bpl.s	+
-	neg.b	d0
-+
-	addq.b	#2,d0
-	bra.s	.setNewTurningValue
-; ---------------------------------------------------------------------------
-; loc_315D1C:
-.notHoldingLeft:
-	btst	#button_right,(Ctrl_1_Held_Logical).w
-	beq.s	.notHoldingRight
-
-;.holdingRight:
-	; Playing is holding right.
-	tst.b	d0
-	beq.s	.notHoldingRight
-	bmi.s	+
-	neg.b	d0
-+
-	addq.b	#2,d0
-	bra.s	.setNewTurningValue
-; ---------------------------------------------------------------------------
-; loc_315D30:
-.notHoldingRight:
-	move.b	d0,d1
-	andi.b	#$7F,d1
-	beq.s	.setNewTurningValue
-	addq.b	#2,d0
-; loc_315D3A:
-.setNewTurningValue:
-	move.b	d0,double_jump_property(a0)
-
-	move.b	double_jump_property(a0),d0
-	jsr	CalcSine
-	muls.w	inertia(a0),d1
-	asr.l	#8,d1
-	move.w	d1,x_vel(a0)
-
-	; Is Knuckles is falling at a high speed, then create a parachute
-	; effect, where gliding makes Knuckles fall slower.
-	cmpi.w	#$80,y_vel(a0)
-	blt.s	.fallingSlow
-	subi.w	#$20,y_vel(a0)
-	bra.s	.fallingFast
-; ---------------------------------------------------------------------------
-; loc_315D62:
-.fallingSlow:
-	; Apply gravity.
-	addi.w	#$20,y_vel(a0)
-; loc_315D68:
-.fallingFast:
-	; If Knuckles is above the level's top boundary, then kill his
-	; horizontal speed.
-	move.w	(Camera_Min_Y_pos).w,d0
-	cmpi.w	#-$100,d0
-	beq.w	.doNotKillspeed
-
-	addi.w	#$10,d0
-	cmp.w	y_pos(a0),d0
-	ble.w	.doNotKillspeed
-
-	asr.w	x_vel(a0)
-	asr.w	inertia(a0)
-; loc_315D88:
-.doNotKillspeed:
-	cmpi.w	#$60,(Camera_Y_pos_bias).w
-	beq.s	.doNotModifyBias
-	bhs.s	+
-	addq.w	#2*2,(Camera_Y_pos_bias).w
-+
-	subq.w	#2,(Camera_Y_pos_bias).w
-; return_315D9A:
-.doNotModifyBias:
-	rts
-; End of function Knuckles_GlideSpeedControl
-
-
-Knuckles_DoLevelCollision2:
-	move.l	#Primary_Collision,(Collision_addr).w
-	cmpi.b	#$C,top_solid_bit(a0)
-	beq.s	+
-	move.l	#Secondary_Collision,(Collision_addr).w
-+
-	move.b	lrb_solid_bit(a0),d5
-	move.w	x_vel(a0),d1
-	move.w	y_vel(a0),d2
-	jsr	(CalcAngle).l
-	subi.b	#$20,d0
-	andi.b	#$C0,d0
-	cmpi.b	#$40,d0
-	beq.w	Sonic_HitLeftWall_2
-	cmpi.b	#$80,d0
-	beq.w	Sonic_HitCeilingAndWalls_2
-	cmpi.b	#$C0,d0
-	beq.w	Sonic_HitRightWall_2
-	jsr	CheckLeftWallDist
-	tst.w	d1
-	bpl.s	+
-	sub.w	d1,x_pos(a0)
-	move.w	#0,x_vel(a0) ; stop Sonic since he hit a wall
-	bset	#status.player.pushing,(Gliding_collision_flags).w
-+
-	jsr	CheckRightWallDist
-	tst.w	d1
-	bpl.s	+
-	add.w	d1,x_pos(a0)
-	move.w	#0,x_vel(a0) ; stop Sonic since he hit a wall
-	bset	#status.player.pushing,(Gliding_collision_flags).w
-+
-	jsr	Sonic_CheckFloor
-	tst.w	d1
-	bpl.s	return_1AF8A_2
-	add.w	d1,y_pos(a0)
-	move.b	d3,angle(a0)
-	move.w	#0,y_vel(a0)
-	bclr	#status.player.in_air,(Gliding_collision_flags).w
-
-return_1AF8A_2:
-	rts
-; ===========================================================================
-; loc_1AF8C:
-Sonic_HitLeftWall_2:
-	jsr	CheckLeftWallDist
-	tst.w	d1
-	bpl.s	Sonic_HitCeiling_2 ; branch if distance is positive (not inside wall)
-	sub.w	d1,x_pos(a0)
-	move.w	#0,x_vel(a0) ; stop Sonic since he hit a wall
-	bset	#status.player.pushing,(Gliding_collision_flags).w
-
-; loc_1AFA6:
-Sonic_HitCeiling_2:
-	jsr	Sonic_CheckCeiling
-	tst.w	d1
-	bpl.s	Sonic_HitFloor_2 ; branch if distance is positive (not inside ceiling)
-	neg.w	d1
-	cmpi.w	#20,d1
-	bhs.s	loc_316A08
-	add.w	d1,y_pos(a0)
-	tst.w	y_vel(a0)
-	bpl.s	return_1AFBE_2
-	move.w	#0,y_vel(a0) ; stop Sonic in y since he hit a ceiling
-
-return_1AFBE_2:
-	rts
-
-loc_316A08:
-	jsr	CheckRightWallDist
-	tst.w	d1
-	bpl.s	return_316A20
-	add.w	d1,x_pos(a0)
-	move.w	#0,x_vel(a0)
-	bset	#status.player.pushing,(Gliding_collision_flags).w
-
-return_316A20:
-	rts
-; ===========================================================================
-; loc_1AFC0:
-Sonic_HitFloor_2:
-	tst.w	y_vel(a0)
-	bmi.s	return_1AFE6_2
-	jsr	Sonic_CheckFloor
-	tst.w	d1
-	bpl.s	return_1AFE6_2
-	add.w	d1,y_pos(a0)
-	move.b	d3,angle(a0)
-	move.w	#0,y_vel(a0)
-	bclr	#status.player.in_air,(Gliding_collision_flags).w
-
-return_1AFE6_2:
-	rts
-; ===========================================================================
-; loc_1AFE8:
-Sonic_HitCeilingAndWalls_2:
-	jsr	CheckLeftWallDist
-	tst.w	d1
-	bpl.s	+
-	sub.w	d1,x_pos(a0)
-	move.w	#0,x_vel(a0)	; stop Sonic since he hit a wall
-	bset	#status.player.pushing,(Gliding_collision_flags).w
-+
-	jsr	CheckRightWallDist
-	tst.w	d1
-	bpl.s	+
-	add.w	d1,x_pos(a0)
-	move.w	#0,x_vel(a0)	; stop Sonic since he hit a wall
-	bset	#status.player.pushing,(Gliding_collision_flags).w
-+
-	jsr	Sonic_CheckCeiling
-	tst.w	d1
-	bpl.s	return_1B042_2
-	sub.w	d1,y_pos(a0)
-	move.w	#0,y_vel(a0) ; stop Sonic in y since he hit a ceiling
-
-return_1B042_2:
-	rts
-; ===========================================================================
-; loc_1B044:
-Sonic_HitRightWall_2:
-	jsr	CheckRightWallDist
-	tst.w	d1
-	bpl.s	Sonic_HitCeiling2_2
-	add.w	d1,x_pos(a0)
-	move.w	#0,x_vel(a0) ; stop Sonic since he hit a wall
-	bset	#status.player.pushing,(Gliding_collision_flags).w
-
-; identical to Sonic_HitCeiling...
-; loc_1B05E:
-Sonic_HitCeiling2_2:
-	jsr	Sonic_CheckCeiling
-	tst.w	d1
-	bpl.s	Sonic_HitFloor2_2
-	sub.w	d1,y_pos(a0)
-	tst.w	y_vel(a0)
-	bpl.s	return_1B076_2
-	move.w	#0,y_vel(a0) ; stop Sonic in y since he hit a ceiling
-
-return_1B076_2:
-	rts
-; ===========================================================================
-; identical to Sonic_HitFloor...
-; loc_1B078:
-Sonic_HitFloor2_2:
-	tst.w	y_vel(a0)
-	bmi.s	return_1B09E_2
-	jsr	Sonic_CheckFloor
-	tst.w	d1
-	bpl.s	return_1B09E_2
-	add.w	d1,y_pos(a0)
-	move.b	d3,angle(a0)
-	move.w	#0,y_vel(a0)
-	bclr	#status.player.in_air,(Gliding_collision_flags).w
-
-return_1B09E_2:
-	rts
-; End of function Knuckles_DoLevelCollision2
-ObjD0:
-	;note this was helpful and used
-	;Port Knuckles into Sonic 2
-	;(Original guide by MainMemory)
-	;(Rewrite, additional steps and custom assets by Painto)
-	;https://info.sonicretro.org/SCHG_How-to:Port_Knuckles_into_Sonic_2
-	; a0=character
-	tst.w	(Debug_placement_mode).w	; is debug mode being used?
-	bne.s	.debug			; if not, branch
-	jmp	Obj01_Normal
-.debug:
-	jmp	(DebugMode).l
-	even
-
+		include	"extras.asm"
+		include	"D0 Knuckles.asm"
 ; ===========================================================================
 	if padToPowerOfTwo && (*-StartOfRom)&(*-StartOfRom-1)
 		cnop	-1,2<<lastbit(*-StartOfRom-1)
