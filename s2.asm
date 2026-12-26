@@ -49,7 +49,7 @@ relativeLea = 0|(gameRevision<2)|allOptimizations
 useFullWaterTables = 0
 ;	| If 1, zone offset tables for water levels cover all level slots instead of only slots 8-$F
 ;	| Set to 1 if you've shifted level IDs around or you want water in levels with a level slot below 8
-debugbuild = 1
+debugbuild = 0
 ;	| If 1, level select and debug instantly enabled on the title screen
 yourpast = 1
 ;	| If 1,shield is disabled and clone sonic will appear
