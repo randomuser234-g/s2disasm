@@ -47,8 +47,6 @@ known issues:
 
 the clone sonic's palette can look off
 
-the clone sonic copies current frame rather than at the time of the action, desync in action vs animation
-
 clone doesn't copy tails' tails, some sprites are off
 
 level design not designed around extra abilities, could go out of bounds
