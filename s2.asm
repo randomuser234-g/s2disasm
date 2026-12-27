@@ -15170,6 +15170,8 @@ InitCam_OOZ:
 	lsr.w	#3,d0
 	addi.w	#$50,d0
 	move.w	d0,(Camera_BG_Y_pos).w
+	;note with fixBugs, this may not work right by clearing, the background doesn't start at the right area
+	;and cuts off when going left
 	clr.l	(Camera_BG_X_pos).w
 	rts
 ; ===========================================================================
@@ -22080,6 +22082,13 @@ Obj11_Init:
 	move.l	#Obj11_MapUnc_FC70,mappings(a0)
 	move.w	#make_art_tile(ArtTile_ArtNem_EHZ_Bridge,2,0),art_tile(a0)
 	move.b	#3,priority(a0)
+	cmpi.b	#hidden_palace_zone,(Current_Zone).w	; is this an HPZ bridge?
+	bne.s	+			; if not, branch
+	addq.b	#4,routine(a0)
+	move.l	#Obj11_MapUnc_FC28,mappings(a0)
+	move.w	#make_art_tile(ArtTile_ArtNem_HPZ_Bridge,3,0),art_tile(a0)
++
+	bsr.w	Adjust2PArtPointer
 	move.b	#1<<render_flags.level_fg,render_flags(a0)
 	move.b	#$80,width_pixels(a0)
 	move.w	y_pos(a0),d2
