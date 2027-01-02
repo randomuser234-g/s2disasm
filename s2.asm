@@ -49,7 +49,7 @@ relativeLea = 0|(gameRevision<2)|allOptimizations
 useFullWaterTables = 0
 ;	| If 1, zone offset tables for water levels cover all level slots instead of only slots 8-$F
 ;	| Set to 1 if you've shifted level IDs around or you want water in levels with a level slot below 8
-debugbuild = 0
+debugbuild = 1
 ;	| If 1, level select and debug instantly enabled on the title screen
 yourpast = 1
 ;	| If 1,shield is disabled and clone sonic will appear
@@ -16396,7 +16396,8 @@ SwScrl_HPZ:
 ; ===========================================================================
 ; loc_CC66:
 SwScrl_OOZ:
-    if fixBugs
+	; due to bug with newer scrolling, change it back
+    if 	0		;fixBugs
 	; As described below, part of Oil Ocean Zone's background is rendered
 	; unused because the basic background drawer that this zone uses is
 	; unable to draw it without making the clouds and sun disappear.
@@ -19111,9 +19112,9 @@ Draw_BG3:
 
 	cmpi.b	#chemical_plant_zone,(Current_Zone).w
 	beq.w	Draw_BG3_CPZ
-    if fixBugs
-	cmpi.b	#oil_ocean_zone,(Current_Zone).w
-	beq.w	Draw_BG3_OOZ
+    if 0		;fixBugs			; used for changes on 'SwScrl_OOZ'.
+	cmpi.b	#oil_ocean_zone,(Current_Zone).w	;is Oil Ocean the current zone?	
+	beq.w	Draw_BG3_OOZ				;if yes, use OOZ background loading code
     endif
 
 	; Leftover from Sonic 1: was used by Green Hill Zone.
@@ -19376,7 +19377,7 @@ DrawBlockColumn_Advanced:
 
 
 ; ||||||||||||||| S U B R O U T I N E |||||||||||||||||||||||||||||||||||||||
-    if fixBugs
+    if 	0	;fixBugs
 	; See 'SwScrl_OOZ'.
 	; This uses the same drawing method as Chemical Plant Zone to enable
 	; the unused part of Oil Ocean Zone's background to be drawn without
@@ -19432,6 +19433,7 @@ OOZ_CameraSections:
 ; ===========================================================================
 
 Draw_BG3_OOZ:
+	; used for changes on 'SwScrl_OOZ'.
 	; This is a lighty-modified duplicate of Scrap Brain Zone's drawing
 	; code (which is still in this game - it's labelled 'Draw_BG2_SBZ').
 	; This is an advanced form of the usual background-drawing code that
