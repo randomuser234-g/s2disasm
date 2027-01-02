@@ -47,6 +47,8 @@ known issues:
 
 oil ocean zone background breaks once starting from a checkpoint and going left
 
+collecting a chaos emerald occasionally reveals broken graphics
+
 the clone sonic's palette can look off
 
 clone doesn't copy tails' tails, some sprites are off
